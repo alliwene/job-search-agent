@@ -1,0 +1,163 @@
+"""Centralized application configuration backed by Pydantic Settings."""
+
+from enum import StrEnum
+from functools import lru_cache
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from sqlalchemy.engine import make_url
+
+from job_notifier.constants import APPLICATION_NAME, CONFIGURATION_VERSION
+
+
+class Environment(StrEnum):
+    """Supported application environments."""
+
+    DEVELOPMENT = "development"
+    TEST = "test"
+    STAGING = "staging"
+    PRODUCTION = "production"
+
+
+class EnvironmentSettings(BaseSettings):
+    """Base settings behavior shared by nested configuration groups."""
+
+    model_config = SettingsConfigDict(env_file=".env", extra="ignore", populate_by_name=True)
+
+
+class DatabaseSettings(EnvironmentSettings):
+    """PostgreSQL connection and pool configuration."""
+
+    url: SecretStr = Field(
+        default=SecretStr("postgresql://postgres:postgres@localhost:5432/job_notifier"),
+        validation_alias="DATABASE_URL",
+    )
+    echo: bool = Field(default=False, validation_alias="DATABASE_ECHO")
+    pool_size: int = Field(default=5, ge=1, validation_alias="DATABASE_POOL_SIZE")
+    max_overflow: int = Field(default=10, ge=0, validation_alias="DATABASE_MAX_OVERFLOW")
+    pool_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        validation_alias="DATABASE_POOL_TIMEOUT_SECONDS",
+    )
+
+    @field_validator("url", mode="before")
+    @classmethod
+    def normalize_database_url(cls, value: object) -> SecretStr:
+        raw_value = value.get_secret_value() if isinstance(value, SecretStr) else value
+        if not isinstance(raw_value, str):
+            raise ValueError("DATABASE_URL must be a string")
+        parsed = make_url(raw_value)
+        if parsed.drivername not in {"postgres", "postgresql", "postgresql+asyncpg"}:
+            raise ValueError("DATABASE_URL must use PostgreSQL")
+        async_url = parsed.set(drivername="postgresql+asyncpg")
+        return SecretStr(async_url.render_as_string(hide_password=False))
+
+    @property
+    def sqlalchemy_url(self) -> str:
+        """Reveal the validated DSN only at the SQLAlchemy composition boundary."""
+        return self.url.get_secret_value()
+
+
+class LLMSettings(EnvironmentSettings):
+    """Logical model roles and LLM execution limits."""
+
+    provider: str = Field(default="openai", validation_alias="LLM_PROVIDER")
+    api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
+    query_model: str = Field(default="", validation_alias="QUERY_MODEL")
+    scoring_model: str = Field(default="", validation_alias="SCORING_MODEL")
+    summarization_model: str = Field(default="", validation_alias="SUMMARIZATION_MODEL")
+    profile_extraction_model: str = Field(default="", validation_alias="PROFILE_EXTRACTION_MODEL")
+    temperature: float = Field(default=0.0, ge=0, le=2, validation_alias="LLM_TEMPERATURE")
+    max_concurrency: int = Field(
+        default=5, ge=1, le=100, validation_alias="MAX_SCORING_CONCURRENCY"
+    )
+    timeout_seconds: float = Field(default=60.0, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
+
+
+class LangSmithSettings(EnvironmentSettings):
+    """Tracing settings, disabled by default for privacy and local development."""
+
+    tracing: bool = Field(default=False, validation_alias="LANGSMITH_TRACING")
+    api_key: SecretStr | None = Field(default=None, validation_alias="LANGSMITH_API_KEY")
+    project: str = Field(default="job-notifier-dev", validation_alias="LANGSMITH_PROJECT")
+
+
+class SearchSettings(EnvironmentSettings):
+    """Global search bounds and external provider credentials."""
+
+    serpapi_api_key: SecretStr | None = Field(default=None, validation_alias="SERPAPI_API_KEY")
+    adzuna_app_id: SecretStr | None = Field(default=None, validation_alias="ADZUNA_APP_ID")
+    adzuna_app_key: SecretStr | None = Field(default=None, validation_alias="ADZUNA_APP_KEY")
+    max_queries: int = Field(default=8, ge=1, le=50, validation_alias="MAX_SEARCH_QUERIES")
+    max_jobs_to_score: int = Field(default=30, ge=1, le=500, validation_alias="MAX_JOBS_TO_SCORE")
+    connect_timeout_seconds: float = Field(
+        default=5.0,
+        gt=0,
+        validation_alias="SEARCH_CONNECT_TIMEOUT_SECONDS",
+    )
+    read_timeout_seconds: float = Field(
+        default=20.0,
+        gt=0,
+        validation_alias="SEARCH_READ_TIMEOUT_SECONDS",
+    )
+    provider_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        validation_alias="SEARCH_PROVIDER_TIMEOUT_SECONDS",
+    )
+    default_minimum_score: int = Field(
+        default=75,
+        ge=0,
+        le=100,
+        validation_alias="DEFAULT_MINIMUM_SCORE",
+    )
+
+
+class NotificationSettings(EnvironmentSettings):
+    """Notification channel selection and credentials."""
+
+    provider: str = Field(default="resend", validation_alias="EMAIL_PROVIDER")
+    api_key: SecretStr | None = Field(default=None, validation_alias="RESEND_API_KEY")
+    sender: str = Field(default="", validation_alias="EMAIL_FROM")
+
+
+class SchedulingSettings(EnvironmentSettings):
+    """Dispatcher safety bounds."""
+
+    batch_size: int = Field(default=25, ge=1, le=1_000, validation_alias="SCHEDULER_BATCH_SIZE")
+
+
+class Settings(EnvironmentSettings):
+    """Application configuration root; the only environment interpretation boundary."""
+
+    environment: Environment = Field(
+        default=Environment.DEVELOPMENT,
+        validation_alias="APP_ENV",
+    )
+    service_name: str = Field(default=APPLICATION_NAME, validation_alias="SERVICE_NAME")
+    log_level: str = Field(default="INFO", validation_alias="LOG_LEVEL")
+    configuration_version: str = Field(
+        default=CONFIGURATION_VERSION,
+        validation_alias="CONFIGURATION_VERSION",
+    )
+    database: DatabaseSettings = Field(default_factory=DatabaseSettings)
+    llm: LLMSettings = Field(default_factory=LLMSettings)
+    langsmith: LangSmithSettings = Field(default_factory=LangSmithSettings)
+    search: SearchSettings = Field(default_factory=SearchSettings)
+    notifications: NotificationSettings = Field(default_factory=NotificationSettings)
+    scheduling: SchedulingSettings = Field(default_factory=SchedulingSettings)
+
+    @field_validator("log_level")
+    @classmethod
+    def validate_log_level(cls, value: str) -> str:
+        normalized = value.upper()
+        if normalized not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
+            raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
+        return normalized
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Build settings once at the composition root."""
+    return Settings()

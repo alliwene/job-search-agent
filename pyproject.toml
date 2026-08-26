@@ -1,0 +1,51 @@
+[project]
+name = "job-notifier"
+version = "0.1.0"
+description = "A multi-user, personalized job-search notification service."
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "alembic>=1.18.0",
+    "asyncpg>=0.31.0",
+    "pydantic>=2.12.0",
+    "pydantic-settings>=2.12.0",
+    "sqlalchemy[asyncio]>=2.0.46",
+]
+
+[project.scripts]
+job-notifier = "job_notifier.cli:main"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.0",
+    "pytest-asyncio>=1.3.0",
+    "ruff>=0.16.0",
+    "ty>=0.0.15",
+]
+
+[build-system]
+requires = ["uv_build>=0.11.6,<0.12.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+addopts = "-ra --strict-config --strict-markers"
+asyncio_mode = "auto"
+testpaths = ["tests"]
+markers = [
+    "integration: requires an external service such as PostgreSQL",
+    "live: calls a live third-party service and is excluded from normal CI",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["ASYNC", "B", "C4", "E", "F", "I", "N", "PERF", "RUF", "SIM", "UP", "W"]
+
+[tool.ruff.lint.per-file-ignores]
+"migrations/versions/*.py" = ["N999"]
+"tests/**/*.py" = ["S101"]
+
+[tool.ty.environment]
+python-version = "3.13"
