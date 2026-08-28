@@ -3,7 +3,9 @@
 import pytest
 from pydantic import ValidationError
 
-from job_notifier.config import DatabaseSettings, Environment, Settings
+from job_notifier.config import DatabaseSettings, Environment, LLMSettings, Settings
+from job_notifier.exceptions import ConfigurationError
+from job_notifier.llm.factory import create_openai_client
 
 
 def test_settings_load_flat_environment_into_nested_tree(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -34,3 +36,11 @@ def test_database_settings_reject_non_postgres_urls() -> None:
 def test_settings_validate_log_level() -> None:
     with pytest.raises(ValidationError, match="LOG_LEVEL"):
         Settings(log_level="verbose")
+
+
+def test_openai_client_factory_requires_supported_provider_and_api_key() -> None:
+    with pytest.raises(ConfigurationError, match="LLM_PROVIDER"):
+        create_openai_client(LLMSettings(provider="unsupported", api_key="secret"))
+
+    with pytest.raises(ConfigurationError, match="OPENAI_API_KEY"):
+        create_openai_client(LLMSettings(provider="openai", api_key=None))

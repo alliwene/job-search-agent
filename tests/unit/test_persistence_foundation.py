@@ -28,14 +28,38 @@ def test_foundation_metadata_contains_users_table() -> None:
     assert {"id", "is_active", "created_at", "updated_at"} == set(users.columns.keys())
 
 
-def test_migration_filename_contains_date_revision_and_slug() -> None:
-    migration_files = tuple((_PROJECT_ROOT / "migrations" / "versions").glob("*.py"))
+def test_personalization_metadata_preserves_sources_and_versions() -> None:
+    assert {
+        "profile_sources",
+        "candidate_profiles",
+        "candidate_profile_versions",
+        "search_preferences",
+    }.issubset(Base.metadata.tables)
 
-    assert len(migration_files) == 1
-    match = _MIGRATION_NAME.fullmatch(migration_files[0].name)
-    assert match is not None
-    revision = match.group("revision")
-    assert f'revision: str = "{revision}"' in migration_files[0].read_text()
+    profile_sources = Base.metadata.tables["profile_sources"]
+    active_slot = next(
+        index for index in profile_sources.indexes if index.name == "uq_profile_sources_active_slot"
+    )
+    assert active_slot.unique is True
+    assert tuple(column.name for column in active_slot.columns) == (
+        "user_id",
+        "source_type",
+        "source_key",
+    )
+
+    versions = Base.metadata.tables["candidate_profile_versions"]
+    assert tuple(versions.primary_key.columns.keys()) == ("profile_id", "version")
+
+
+def test_migration_filename_contains_date_revision_and_slug() -> None:
+    migration_files = tuple(sorted((_PROJECT_ROOT / "migrations" / "versions").glob("*.py")))
+
+    assert migration_files
+    for migration_file in migration_files:
+        match = _MIGRATION_NAME.fullmatch(migration_file.name)
+        assert match is not None
+        revision = match.group("revision")
+        assert f'revision: str = "{revision}"' in migration_file.read_text()
 
 
 @pytest.mark.asyncio

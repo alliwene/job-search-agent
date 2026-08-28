@@ -125,6 +125,62 @@ class WorkExperience(DomainModel):
         return self
 
 
+class ProfileFacts(DomainModel):
+    """Professional facts contributed by one independently persisted source."""
+
+    headline: str | None = None
+    summary: str | None = None
+    current_titles: tuple[str, ...] = ()
+    historical_titles: tuple[str, ...] = ()
+    skills: tuple[str, ...] = ()
+    technologies: tuple[str, ...] = ()
+    industries: tuple[str, ...] = ()
+    years_experience: float | None = Field(default=None, ge=0, le=100)
+    education: tuple[Education, ...] = ()
+    certifications: tuple[Certification, ...] = ()
+    achievements: tuple[str, ...] = ()
+    experience: tuple[WorkExperience, ...] = ()
+
+    @field_validator(
+        "current_titles",
+        "historical_titles",
+        "skills",
+        "technologies",
+        "industries",
+        "achievements",
+    )
+    @classmethod
+    def deduplicate_text(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _unique_text(value)
+
+    def has_material_content(self) -> bool:
+        """Return whether this source contains at least one professional fact."""
+        return any(
+            (
+                self.headline,
+                self.summary,
+                self.current_titles,
+                self.historical_titles,
+                self.skills,
+                self.technologies,
+                self.industries,
+                self.years_experience is not None,
+                self.education,
+                self.certifications,
+                self.achievements,
+                self.experience,
+            )
+        )
+
+
+class ExtractedResumeProfile(ProfileFacts):
+    """Pydantic structured output produced from explicit resume evidence."""
+
+
+class ExtractedWebsiteProfile(ProfileFacts):
+    """Pydantic structured output produced from explicit website evidence."""
+
+
 class CandidateProfile(DomainModel):
     """An immutable normalized version of a user's professional history."""
 
@@ -207,25 +263,50 @@ class SearchPreferences(DomainModel):
 
 
 class ProfileSource(DomainModel):
-    """Metadata for one independently persisted personalization source."""
+    """Immutable provenance and structured facts from one ingestion operation."""
 
     id: UUID
     user_id: UUID
     source_type: ProfileSourceType
+    source_key: str = Field(min_length=1, max_length=2_048)
     source_uri: str | None = None
+    original_filename: str | None = Field(default=None, max_length=512)
     content_hash: str = Field(pattern=r"^[0-9a-f]{64}$")
+    processing_key: str = Field(pattern=r"^[0-9a-f]{64}$")
+    facts: ProfileFacts
     parser_version: str = Field(min_length=1)
     extractor_version: str | None = None
     prompt_version: str | None = None
     model_name: str | None = None
     ingested_at: datetime
+    fetched_at: datetime | None = None
+    http_status: int | None = Field(default=None, ge=100, le=599)
+    is_active: bool = True
+    superseded_at: datetime | None = None
 
-    @field_validator("ingested_at")
+    @field_validator("ingested_at", "fetched_at", "superseded_at")
     @classmethod
-    def validate_ingested_at(cls, value: datetime) -> datetime:
-        validated = _require_aware(value, "ingested_at")
-        assert validated is not None
-        return validated
+    def validate_timestamps(cls, value: datetime | None, info: object) -> datetime | None:
+        field_name = getattr(info, "field_name", "timestamp")
+        return _require_aware(value, field_name)
+
+    @model_validator(mode="after")
+    def validate_source_metadata(self) -> "ProfileSource":
+        if not self.facts.has_material_content():
+            raise ValueError("a profile source must contain at least one professional fact")
+        if self.source_type is ProfileSourceType.RESUME and not self.original_filename:
+            raise ValueError("original_filename is required for a resume source")
+        if self.source_type is ProfileSourceType.WEBSITE and (
+            not self.source_uri or self.fetched_at is None or self.http_status is None
+        ):
+            raise ValueError(
+                "source_uri, fetched_at, and http_status are required for a website source"
+            )
+        if self.is_active and self.superseded_at is not None:
+            raise ValueError("an active source cannot have superseded_at")
+        if not self.is_active and self.superseded_at is None:
+            raise ValueError("an inactive source must have superseded_at")
+        return self
 
 
 class SearchQuery(DomainModel):

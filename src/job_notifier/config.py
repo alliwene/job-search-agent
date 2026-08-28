@@ -68,6 +68,12 @@ class LLMSettings(EnvironmentSettings):
     scoring_model: str = Field(default="", validation_alias="SCORING_MODEL")
     summarization_model: str = Field(default="", validation_alias="SUMMARIZATION_MODEL")
     profile_extraction_model: str = Field(default="", validation_alias="PROFILE_EXTRACTION_MODEL")
+    profile_extraction_max_output_tokens: int = Field(
+        default=4_096,
+        ge=256,
+        le=32_000,
+        validation_alias="PROFILE_EXTRACTION_MAX_OUTPUT_TOKENS",
+    )
     temperature: float = Field(default=0.0, ge=0, le=2, validation_alias="LLM_TEMPERATURE")
     max_concurrency: int = Field(
         default=5, ge=1, le=100, validation_alias="MAX_SCORING_CONCURRENCY"
@@ -128,6 +134,58 @@ class SchedulingSettings(EnvironmentSettings):
     batch_size: int = Field(default=25, ge=1, le=1_000, validation_alias="SCHEDULER_BATCH_SIZE")
 
 
+class PersonalizationSettings(EnvironmentSettings):
+    """Privacy, size, and network limits for profile-source ingestion."""
+
+    max_resume_bytes: int = Field(
+        default=10_000_000,
+        ge=1_000,
+        validation_alias="MAX_RESUME_BYTES",
+    )
+    max_extracted_characters: int = Field(
+        default=60_000,
+        ge=1_000,
+        validation_alias="MAX_PROFILE_SOURCE_CHARACTERS",
+    )
+    max_websites_per_request: int = Field(
+        default=5,
+        ge=1,
+        le=20,
+        validation_alias="MAX_WEBSITES_PER_REQUEST",
+    )
+    max_website_bytes: int = Field(
+        default=2_000_000,
+        ge=1_000,
+        validation_alias="MAX_WEBSITE_BYTES",
+    )
+    website_connect_timeout_seconds: float = Field(
+        default=5.0,
+        gt=0,
+        validation_alias="WEBSITE_CONNECT_TIMEOUT_SECONDS",
+    )
+    website_read_timeout_seconds: float = Field(
+        default=15.0,
+        gt=0,
+        validation_alias="WEBSITE_READ_TIMEOUT_SECONDS",
+    )
+    website_max_redirects: int = Field(
+        default=3,
+        ge=0,
+        le=10,
+        validation_alias="WEBSITE_MAX_REDIRECTS",
+    )
+    website_retry_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        validation_alias="WEBSITE_RETRY_ATTEMPTS",
+    )
+    website_user_agent: str = Field(
+        default="job-notifier-profile-fetcher/0.1",
+        validation_alias="WEBSITE_USER_AGENT",
+    )
+
+
 class Settings(EnvironmentSettings):
     """Application configuration root; the only environment interpretation boundary."""
 
@@ -147,6 +205,7 @@ class Settings(EnvironmentSettings):
     search: SearchSettings = Field(default_factory=SearchSettings)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     scheduling: SchedulingSettings = Field(default_factory=SchedulingSettings)
+    personalization: PersonalizationSettings = Field(default_factory=PersonalizationSettings)
 
     @field_validator("log_level")
     @classmethod

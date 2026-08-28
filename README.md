@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phase 1 only.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 and 2.
 
 ## Phase 1 capabilities
 
@@ -13,8 +13,22 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Structured JSON logging with request/run context held in `ContextVar` values.
 - Ruff, ty, and pytest quality gates exposed through `make check`.
 
-Search, personalization ingestion, scoring, LangGraph, scheduling, notifications, and the FastAPI
-management surface belong to later phases and are intentionally not stubbed with fake behavior.
+Search, scoring, LangGraph, scheduling, notifications, and the FastAPI management surface belong to
+later phases and are intentionally not stubbed with fake behavior.
+
+## Phase 2 capabilities
+
+- Bounded PDF, plain-text, and Markdown resume ingestion without persisting raw upload bytes.
+- Bounded personal-website ingestion with explicit redirect handling, retries, content limits,
+  visible-text extraction, and rejection of non-public network targets.
+- Pydantic-validated structured profile extraction through the OpenAI Responses API.
+- Independently persisted, provenance-rich resume, website, and manual profile sources.
+- Deterministic merge precedence: manual facts, then resume facts, then website facts; explicit list
+  fields such as skills are unioned without losing precedence.
+- Search preferences kept separate from professional facts.
+- Immutable candidate-profile versions, with exact processing-pipeline fingerprints so unchanged
+  inputs reuse prior extraction results.
+- Failed website refreshes preserve the last successful source and return a non-fatal warning.
 
 ## Local setup
 
@@ -25,6 +39,10 @@ cp .env.example .env
 make install
 make check
 ```
+
+For profile extraction, also set `OPENAI_API_KEY` and `PROFILE_EXTRACTION_MODEL` in `.env`. The model
+must support Structured Outputs. The adapter disables provider-side response storage for these
+requests.
 
 Set `DATABASE_URL` in `.env`, create the database, then apply the schema:
 
@@ -50,12 +68,24 @@ enforced for newly generated revisions by the Alembic `file_template` setting.
 environment variables documented in `.env.example`. Secret fields use Pydantic `SecretStr`, and
 their values are never included in normal model representations or logs.
 
+## Personalization boundary
+
+`job_notifier.personalization.create_personalization_service` is the production composition entry
+point. It owns the HTTP and OpenAI clients and yields `PersonalizationService`, whose
+`personalize(...)` operation accepts any combination of a resume, one or more website URLs, manual
+professional facts, and explicit search preferences. A user row must already exist before that
+operation runs.
+
+Profile-source history is append-only. One active record is maintained per source slot (the resume,
+manual facts, or a canonical website URL), and every material merged-content or provenance change
+creates the next immutable candidate-profile version.
+
 ## Database ownership boundary
 
 Every user-owned repository method includes `user_id`; callers cannot fetch a profile, job, run,
 schedule, or notification by an entity identifier alone. Phase 1 provides the contracts and a
-transactional SQLAlchemy unit of work. Later phases will add concrete repositories as their schemas
-are introduced.
+transactional SQLAlchemy unit of work. Phase 2 adds concrete profile-source, candidate-profile
+version, and search-preference repositories; later phases add their own schemas incrementally.
 
 ## Commands
 
@@ -67,7 +97,7 @@ make typecheck         run ty over production and test code
 make test              run all non-live tests
 make test-unit         run unit tests only
 make test-integration  run integration tests only
-make check             run every Phase 1 acceptance gate
+make check             run all formatting, lint, type, and non-live test gates
 make db-upgrade        apply Alembic migrations
 make run               run the foundation smoke entry point
 ```

@@ -5,6 +5,16 @@ from typing import Protocol, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from job_notifier.persistence.repositories.profile_sources import (
+    ProfileSourceRepository,
+    SqlAlchemyProfileSourceRepository,
+)
+from job_notifier.persistence.repositories.profiles import (
+    CandidateProfileRepository,
+    SearchPreferencesRepository,
+    SqlAlchemyCandidateProfileRepository,
+    SqlAlchemySearchPreferencesRepository,
+)
 from job_notifier.persistence.repositories.users import SqlAlchemyUserRepository, UserRepository
 
 
@@ -12,6 +22,9 @@ class UnitOfWork(Protocol):
     """Transaction contract consumed by application services."""
 
     users: UserRepository
+    profile_sources: ProfileSourceRepository
+    profiles: CandidateProfileRepository
+    search_preferences: SearchPreferencesRepository
 
     async def __aenter__(self) -> Self:
         """Start an isolated transaction scope."""
@@ -43,12 +56,19 @@ class SqlAlchemyUnitOfWork:
         self._session: AsyncSession | None = None
         self._committed = False
         self.users: UserRepository
+        self.profile_sources: ProfileSourceRepository
+        self.profiles: CandidateProfileRepository
+        self.search_preferences: SearchPreferencesRepository
 
     async def __aenter__(self) -> Self:
         if self._session is not None:
             raise RuntimeError("unit of work cannot be entered more than once")
         self._session = self._session_factory()
+        self._committed = False
         self.users = SqlAlchemyUserRepository(self._session)
+        self.profile_sources = SqlAlchemyProfileSourceRepository(self._session)
+        self.profiles = SqlAlchemyCandidateProfileRepository(self._session)
+        self.search_preferences = SqlAlchemySearchPreferencesRepository(self._session)
         return self
 
     async def __aexit__(
