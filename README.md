@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 3.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 4.
 
 ## Phase 1 capabilities
 
@@ -45,6 +45,20 @@ later phases and are intentionally not stubbed with fake behavior.
   preserving the reason and canonical-job mapping for every duplicate.
 - Reusable provider contract tests that do not call a live external service.
 
+## Phase 4 capabilities
+
+- Explainable hard filters for listing age, country, company, title, keyword, employment type,
+  definite salary mismatch, work arrangement, and mandatory skills or keywords.
+- Filter-first execution so rejected jobs never consume an LLM request.
+- Pydantic-validated scoring through the OpenAI Responses API, with provider-side response storage
+  disabled and model, prompt, and scoring-policy versions attached by application code.
+- Configurable 100-point component weights and validation against every configured ceiling.
+- Failure-isolated scoring with explicit per-job timeouts, a configurable concurrency bound, and a
+  configurable per-run job limit.
+- Deterministic ranking by score, recency, and canonical identity, followed by the user's minimum
+  score and a configured result-volume limit.
+- Deterministic fake-LLM golden cases; normal test runs make no live model calls.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and PostgreSQL for migration/integration work.
@@ -70,6 +84,10 @@ ADZUNA_COUNTRY=GB
 
 Provider result limits, priority, request timeout, and minimum call interval are configured through
 the remaining search variables in `.env.example`.
+
+For semantic job scoring, set `SCORING_MODEL`. The component weights in `.env.example` must total
+100. `MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound
+model traffic and downstream notification volume.
 
 Set `DATABASE_URL` in `.env`, create the database, then apply the schema:
 
@@ -117,6 +135,14 @@ application layer.
 Phase 3 can deduplicate against historical jobs supplied by a caller. Persisting search runs,
 provider runs, canonical jobs, and observations is intentionally reserved for Phase 5 of the build
 spec.
+
+## Scoring boundary
+
+`job_notifier.scoring.create_job_scoring_service` owns the OpenAI client and yields a
+provider-neutral `JobScoringService`. Its `evaluate(...)` operation records one filter decision per
+job, scores only eligible jobs, isolates per-job model failures, and returns ranked and selected
+jobs. Phase 5 will persist these transient filter decisions and evaluations without changing the
+Phase 4 interface.
 
 ## Database ownership boundary
 

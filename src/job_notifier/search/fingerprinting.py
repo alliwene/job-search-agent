@@ -21,6 +21,7 @@ def job_content_hash(
     *,
     title: str,
     company_name: str,
+    country: str | None,
     location: str | None,
     description: str,
     salary_min: int | None,
@@ -31,6 +32,7 @@ def job_content_hash(
     """Fingerprint normalized material listing content."""
     payload = {
         "company_name": company_name,
+        "country": country,
         "description": description,
         "employment_type": employment_type,
         "location": location,

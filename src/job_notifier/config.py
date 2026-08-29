@@ -3,7 +3,7 @@
 from enum import StrEnum
 from functools import lru_cache
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import make_url
 
@@ -120,7 +120,12 @@ class SearchSettings(EnvironmentSettings):
         validation_alias="ADZUNA_MINIMUM_INTERVAL_SECONDS",
     )
     max_queries: int = Field(default=8, ge=1, le=50, validation_alias="MAX_SEARCH_QUERIES")
-    max_jobs_to_score: int = Field(default=30, ge=1, le=500, validation_alias="MAX_JOBS_TO_SCORE")
+    max_jobs_to_score: int = Field(
+        default=30,
+        ge=1,
+        le=500,
+        validation_alias=AliasChoices("MAX_JOBS_TO_SCORE_PER_RUN", "MAX_JOBS_TO_SCORE"),
+    )
     connect_timeout_seconds: float = Field(
         default=5.0,
         gt=0,
@@ -157,6 +162,87 @@ class NotificationSettings(EnvironmentSettings):
     provider: str = Field(default="resend", validation_alias="EMAIL_PROVIDER")
     api_key: SecretStr | None = Field(default=None, validation_alias="RESEND_API_KEY")
     sender: str = Field(default="", validation_alias="EMAIL_FROM")
+
+
+class ScoringSettings(EnvironmentSettings):
+    """Version-one scoring weights, output limits, and selection bounds."""
+
+    skills_weight: int = Field(
+        default=30,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_SKILLS_WEIGHT", "SKILLS_WEIGHT"),
+    )
+    experience_weight: int = Field(
+        default=20,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_EXPERIENCE_WEIGHT", "EXPERIENCE_WEIGHT"),
+    )
+    title_weight: int = Field(
+        default=15,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_TITLE_WEIGHT", "TITLE_WEIGHT"),
+    )
+    seniority_weight: int = Field(
+        default=10,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_SENIORITY_WEIGHT", "SENIORITY_WEIGHT"),
+    )
+    industry_weight: int = Field(
+        default=10,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_INDUSTRY_WEIGHT", "INDUSTRY_WEIGHT"),
+    )
+    location_weight: int = Field(
+        default=5,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_LOCATION_WEIGHT", "LOCATION_WEIGHT"),
+    )
+    compensation_weight: int = Field(
+        default=5,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_COMPENSATION_WEIGHT", "COMPENSATION_WEIGHT"),
+    )
+    trajectory_weight: int = Field(
+        default=5,
+        ge=0,
+        le=100,
+        validation_alias=AliasChoices("SCORING_TRAJECTORY_WEIGHT", "TRAJECTORY_WEIGHT"),
+    )
+    max_output_tokens: int = Field(
+        default=2_048,
+        ge=256,
+        le=32_000,
+        validation_alias="SCORING_MAX_OUTPUT_TOKENS",
+    )
+    max_selected_jobs: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+        validation_alias="MAX_SELECTED_JOBS_PER_RUN",
+    )
+
+    @model_validator(mode="after")
+    def validate_weight_total(self) -> "ScoringSettings":
+        weights = (
+            self.skills_weight,
+            self.experience_weight,
+            self.title_weight,
+            self.seniority_weight,
+            self.industry_weight,
+            self.location_weight,
+            self.compensation_weight,
+            self.trajectory_weight,
+        )
+        if sum(weights) != 100:
+            raise ValueError("scoring weights must total 100")
+        return self
 
 
 class SchedulingSettings(EnvironmentSettings):
@@ -234,6 +320,7 @@ class Settings(EnvironmentSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     langsmith: LangSmithSettings = Field(default_factory=LangSmithSettings)
     search: SearchSettings = Field(default_factory=SearchSettings)
+    scoring: ScoringSettings = Field(default_factory=ScoringSettings)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     scheduling: SchedulingSettings = Field(default_factory=SchedulingSettings)
     personalization: PersonalizationSettings = Field(default_factory=PersonalizationSettings)

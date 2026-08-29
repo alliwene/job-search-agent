@@ -225,9 +225,11 @@ class SearchPreferences(DomainModel):
     minimum_salary: int | None = Field(default=None, ge=0)
     salary_currency: str | None = Field(default=None, min_length=3, max_length=3)
     required_skills: tuple[str, ...] = ()
+    required_keywords: tuple[str, ...] = ()
     preferred_skills: tuple[str, ...] = ()
     excluded_titles: tuple[str, ...] = ()
     excluded_companies: tuple[str, ...] = ()
+    excluded_countries: tuple[str, ...] = ()
     excluded_keywords: tuple[str, ...] = ()
     employment_types: tuple[EmploymentType, ...] = ()
     max_job_age_days: int = Field(default=7, ge=1, le=365)
@@ -241,6 +243,7 @@ class SearchPreferences(DomainModel):
         "desired_industries",
         "preferred_locations",
         "required_skills",
+        "required_keywords",
         "preferred_skills",
         "excluded_titles",
         "excluded_companies",
@@ -254,6 +257,14 @@ class SearchPreferences(DomainModel):
     @classmethod
     def normalize_currency(cls, value: str | None) -> str | None:
         return value.upper() if value else value
+
+    @field_validator("excluded_countries")
+    @classmethod
+    def normalize_countries(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        countries = tuple(country.upper() for country in value)
+        if any(len(country) != 2 or not country.isalpha() for country in countries):
+            raise ValueError("excluded_countries must contain two-letter country codes")
+        return _unique_text(countries)
 
     @model_validator(mode="after")
     def validate_salary(self) -> "SearchPreferences":
@@ -343,6 +354,7 @@ class RawJob(DomainModel):
     external_id_is_stable: bool = False
     title: str = Field(min_length=1)
     company_name: str = Field(min_length=1)
+    country: str | None = Field(default=None, min_length=2, max_length=2)
     location: str | None = None
     remote_type: WorkArrangement | None = None
     description: str = Field(min_length=1)
@@ -372,6 +384,13 @@ class RawJob(DomainModel):
     def normalize_currency(cls, value: str | None) -> str | None:
         return value.upper() if value else value
 
+    @field_validator("country")
+    @classmethod
+    def normalize_country(cls, value: str | None) -> str | None:
+        if value is not None and not value.isalpha():
+            raise ValueError("country must be a two-letter country code")
+        return value.upper() if value else value
+
     @model_validator(mode="after")
     def validate_salary(self) -> "RawJob":
         if (
@@ -396,6 +415,7 @@ class JobPosting(DomainModel):
     source: str = Field(min_length=1)
     company_name: str = Field(min_length=1)
     title: str = Field(min_length=1)
+    country: str | None = Field(default=None, min_length=2, max_length=2)
     location: str | None = None
     remote_type: WorkArrangement | None = None
     description: str = Field(min_length=1)
@@ -426,6 +446,13 @@ class JobPosting(DomainModel):
     @field_validator("salary_currency")
     @classmethod
     def normalize_currency(cls, value: str | None) -> str | None:
+        return value.upper() if value else value
+
+    @field_validator("country")
+    @classmethod
+    def normalize_country(cls, value: str | None) -> str | None:
+        if value is not None and not value.isalpha():
+            raise ValueError("country must be a two-letter country code")
         return value.upper() if value else value
 
     @model_validator(mode="after")

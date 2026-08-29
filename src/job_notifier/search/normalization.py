@@ -88,6 +88,7 @@ class JobNormalizer:
         content_hash = job_content_hash(
             title=title,
             company_name=company_name,
+            country=raw_job.country,
             location=location,
             description=description,
             salary_min=raw_job.salary_min,
@@ -112,6 +113,7 @@ class JobNormalizer:
             source=normalize_text(raw_job.provider).casefold(),
             company_name=company_name,
             title=title,
+            country=raw_job.country,
             location=location,
             remote_type=remote_type,
             description=description,

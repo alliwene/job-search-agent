@@ -102,6 +102,7 @@ async def test_provider_returns_only_bounded_provider_neutral_jobs(
     assert all(job.provider == provider_case.provider.name for job in jobs)
     assert jobs[0].external_id == "adzuna-1"
     assert jobs[0].external_id_is_stable is True
+    assert jobs[0].country == "GB"
     assert jobs[0].employment_type is EmploymentType.FULL_TIME
     assert jobs[0].salary_currency == "GBP"
     assert jobs[0].posted_at is not None and jobs[0].posted_at.utcoffset() is not None

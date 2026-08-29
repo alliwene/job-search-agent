@@ -1,0 +1,94 @@
+{
+  "cases": [
+    {
+      "key": "excellent_fit",
+      "title": "Senior Platform Engineer",
+      "description": "Lead Python and Kubernetes platform engineering for financial services.",
+      "remote_type": "remote",
+      "score": {
+        "total_score": 94,
+        "skills_score": 30,
+        "experience_score": 20,
+        "title_score": 15,
+        "seniority_score": 10,
+        "industry_score": 9,
+        "location_score": 5,
+        "compensation_score": 3,
+        "trajectory_score": 2,
+        "strengths": ["Direct platform, Python, and Kubernetes alignment"],
+        "gaps": ["Compensation is not listed"],
+        "missing_required_skills": [],
+        "recommendation": "strong_apply",
+        "explanation": "Exceptional evidence-backed alignment."
+      },
+      "accepted": true,
+      "selected": true
+    },
+    {
+      "key": "strong_fit",
+      "title": "Platform Software Engineer",
+      "description": "Build remote Python services and operate Kubernetes workloads.",
+      "remote_type": "remote",
+      "score": {
+        "total_score": 84,
+        "skills_score": 26,
+        "experience_score": 17,
+        "title_score": 14,
+        "seniority_score": 8,
+        "industry_score": 8,
+        "location_score": 5,
+        "compensation_score": 3,
+        "trajectory_score": 3,
+        "strengths": ["Strong technical overlap"],
+        "gaps": ["Industry evidence is limited"],
+        "missing_required_skills": [],
+        "recommendation": "apply",
+        "explanation": "Strong overall match."
+      },
+      "accepted": true,
+      "selected": true
+    },
+    {
+      "key": "wrong_seniority",
+      "title": "Junior Platform Engineer",
+      "description": "Support Python and Kubernetes services in a remote team.",
+      "remote_type": "remote",
+      "score": {
+        "total_score": 68,
+        "skills_score": 21,
+        "experience_score": 14,
+        "title_score": 11,
+        "seniority_score": 7,
+        "industry_score": 6,
+        "location_score": 4,
+        "compensation_score": 2,
+        "trajectory_score": 3,
+        "strengths": ["Some technical overlap"],
+        "gaps": ["Role seniority is materially below the target"],
+        "missing_required_skills": [],
+        "recommendation": "skip",
+        "explanation": "Seniority and trajectory are weak."
+      },
+      "accepted": true,
+      "selected": false
+    },
+    {
+      "key": "wrong_geography",
+      "title": "Senior Platform Engineer",
+      "description": "Build Python services from the office.",
+      "remote_type": "onsite",
+      "score": null,
+      "accepted": false,
+      "selected": false
+    },
+    {
+      "key": "missing_mandatory_skill",
+      "title": "Senior Platform Engineer",
+      "description": "Build Java infrastructure in a remote team.",
+      "remote_type": "remote",
+      "score": null,
+      "accepted": false,
+      "selected": false
+    }
+  ]
+}

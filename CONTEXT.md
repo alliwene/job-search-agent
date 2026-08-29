@@ -71,3 +71,28 @@ _Avoid_: Job posting, duplicate
 A determination that a newly discovered listing represents the same job posting as another listing
 in the current run or history, including the evidence used to make that determination.
 _Avoid_: Deleted job, ignored result
+
+**Hard Filter**:
+A deterministic eligibility rule derived from explicit search preferences and observable job data;
+it decides whether a job may proceed to semantic evaluation.
+_Avoid_: Match score, ranking signal
+
+**Filter Rejection**:
+An explainable decision that a job failed one or more hard filters, retaining every applicable
+reason rather than a single summary reason.
+_Avoid_: Low score, duplicate match
+
+**Job Evaluation**:
+A versioned, evidence-based assessment of one job posting against one candidate-profile version,
+one set of search preferences, and one scoring policy.
+_Avoid_: Job posting, filter rejection
+
+**Match Score**:
+The structured component scores, total, strengths, gaps, and recommendation produced by a job
+evaluation.
+_Avoid_: Hard filter, rank
+
+**Selected Job**:
+A job posting that passed hard filters, met the user's minimum match score, and remained within the
+configured ranked-result limit for a search run.
+_Avoid_: Accepted job, notification

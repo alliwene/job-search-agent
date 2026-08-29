@@ -190,6 +190,7 @@ class AdzunaProvider:
             external_id_is_stable=True,
             title=job.title,
             company_name=job.company.display_name,
+            country=country,
             location=location,
             description=job.description,
             url=job.redirect_url,

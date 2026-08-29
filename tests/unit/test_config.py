@@ -7,6 +7,7 @@ from job_notifier.config import (
     DatabaseSettings,
     Environment,
     LLMSettings,
+    ScoringSettings,
     SearchSettings,
     Settings,
 )
@@ -19,6 +20,8 @@ def test_settings_load_flat_environment_into_nested_tree(monkeypatch: pytest.Mon
     monkeypatch.setenv("DATABASE_URL", "postgresql://alice:private@db.example.test/jobs")
     monkeypatch.setenv("MAX_SEARCH_QUERIES", "12")
     monkeypatch.setenv("OPENAI_API_KEY", "top-secret")
+    monkeypatch.setenv("SCORING_SKILLS_WEIGHT", "25")
+    monkeypatch.setenv("SCORING_EXPERIENCE_WEIGHT", "25")
 
     settings = Settings()
 
@@ -28,6 +31,8 @@ def test_settings_load_flat_environment_into_nested_tree(monkeypatch: pytest.Mon
         == "postgresql+asyncpg://alice:private@db.example.test/jobs"
     )
     assert settings.search.max_queries == 12
+    assert settings.scoring.skills_weight == 25
+    assert settings.scoring.experience_weight == 25
     assert settings.llm.api_key is not None
     assert settings.llm.api_key.get_secret_value() == "top-secret"
     assert "top-secret" not in repr(settings)
@@ -63,3 +68,13 @@ def test_search_provider_settings_normalize_country_and_validate_rate_policy() -
 
     with pytest.raises(ValidationError, match="adzuna_country"):
         SearchSettings(adzuna_country="123")
+
+
+def test_scoring_settings_require_weights_to_total_one_hundred() -> None:
+    settings = ScoringSettings(skills_weight=25, experience_weight=25)
+
+    assert settings.skills_weight == 25
+    assert settings.experience_weight == 25
+
+    with pytest.raises(ValidationError, match="total 100"):
+        ScoringSettings(skills_weight=29)

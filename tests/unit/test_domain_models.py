@@ -75,6 +75,9 @@ def test_filter_rejection_is_explainable() -> None:
 
     assert FilterResult(accepted=False, reasons=("excluded_company",)).reasons
 
+    with pytest.raises(ValidationError, match="accepted job"):
+        FilterResult(accepted=True, reasons=("excluded_company",))
+
 
 def test_match_score_equals_component_total() -> None:
     values = {

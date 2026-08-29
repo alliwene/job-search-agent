@@ -13,24 +13,28 @@ class FilterResult(DomainModel):
     reasons: tuple[str, ...] = ()
 
     @model_validator(mode="after")
-    def require_rejection_reason(self) -> "FilterResult":
+    def validate_reasons(self) -> "FilterResult":
         if not self.accepted and not self.reasons:
             raise ValueError("a rejected job must include at least one reason")
+        if self.accepted and self.reasons:
+            raise ValueError("an accepted job cannot include rejection reasons")
+        if len(set(self.reasons)) != len(self.reasons):
+            raise ValueError("filter reasons must be unique")
         return self
 
 
 class JobMatchScore(DomainModel):
-    """Structured LLM score using the default version-one scoring weights."""
+    """Structured, versioned score whose policy supplies component ceilings."""
 
     total_score: int = Field(ge=0, le=100)
-    skills_score: int = Field(ge=0, le=30)
-    experience_score: int = Field(ge=0, le=20)
-    title_score: int = Field(ge=0, le=15)
-    seniority_score: int = Field(ge=0, le=10)
-    industry_score: int = Field(ge=0, le=10)
-    location_score: int = Field(ge=0, le=5)
-    compensation_score: int = Field(ge=0, le=5)
-    trajectory_score: int = Field(ge=0, le=5)
+    skills_score: int = Field(ge=0, le=100)
+    experience_score: int = Field(ge=0, le=100)
+    title_score: int = Field(ge=0, le=100)
+    seniority_score: int = Field(ge=0, le=100)
+    industry_score: int = Field(ge=0, le=100)
+    location_score: int = Field(ge=0, le=100)
+    compensation_score: int = Field(ge=0, le=100)
+    trajectory_score: int = Field(ge=0, le=100)
     strengths: tuple[str, ...] = ()
     gaps: tuple[str, ...] = ()
     missing_required_skills: tuple[str, ...] = ()
