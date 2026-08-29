@@ -36,6 +36,7 @@ addopts = "-ra --strict-config --strict-markers"
 asyncio_mode = "auto"
 testpaths = ["tests"]
 markers = [
+    "contract: reusable behavioral contract for external provider adapters",
     "integration: requires an external service such as PostgreSQL",
     "live: calls a live third-party service and is excluded from normal CI",
 ]

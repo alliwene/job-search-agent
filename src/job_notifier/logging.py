@@ -97,6 +97,9 @@ def configure_logging(settings: Settings) -> stdlib_logging.Logger:
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
     root_logger.setLevel(settings.log_level)
+    # HTTP client request lines may contain provider credentials in mandatory query parameters.
+    stdlib_logging.getLogger("httpx").setLevel(stdlib_logging.WARNING)
+    stdlib_logging.getLogger("httpcore").setLevel(stdlib_logging.WARNING)
     return stdlib_logging.getLogger(settings.service_name)
 
 

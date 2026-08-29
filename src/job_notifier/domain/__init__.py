@@ -29,6 +29,7 @@ from job_notifier.domain.models import (
     User,
     WorkExperience,
 )
+from job_notifier.domain.protocols import JobSearchProvider, NotificationProvider
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 
 __all__ = [
@@ -42,9 +43,11 @@ __all__ = [
     "JobMatchScore",
     "JobPosting",
     "JobRecommendation",
+    "JobSearchProvider",
     "JobSearchRequest",
     "JobSearchSchedule",
     "Notification",
+    "NotificationProvider",
     "NotificationResult",
     "NotificationStatus",
     "ProfileFacts",

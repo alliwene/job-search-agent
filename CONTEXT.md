@@ -48,3 +48,26 @@ _Avoid_: Profile version, upload
 Professional evidence explicitly entered by the user and merged at higher precedence than resume
 or website facts; it does not include next-role goals.
 _Avoid_: Search preferences, overrides
+
+**Search Query**:
+A bounded expression of one role-and-location hypothesis used to ask job providers for listings.
+_Avoid_: Search run, keywords
+
+**Raw Job**:
+A transient job listing translated from one provider response but not yet normalized into the
+system's canonical representation.
+_Avoid_: Job posting, provider payload
+
+**Job Posting**:
+The canonical normalized representation of one job opportunity, independent of how many searches
+or providers discover it.
+_Avoid_: Raw job, job result
+
+**Job Observation**:
+Evidence that a particular search query and provider discovered a job posting at a point in time.
+_Avoid_: Job posting, duplicate
+
+**Duplicate Match**:
+A determination that a newly discovered listing represents the same job posting as another listing
+in the current run or history, including the evidence used to make that determination.
+_Avoid_: Deleted job, ignored result

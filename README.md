@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 and 2.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 3.
 
 ## Phase 1 capabilities
 
@@ -30,6 +30,21 @@ later phases and are intentionally not stubbed with fake behavior.
   inputs reuse prior extraction results.
 - Failed website refreshes preserve the last successful source and return a non-fatal warning.
 
+## Phase 3 capabilities
+
+- Provider-neutral `JobSearchProvider` protocol and a deterministic registry with enabled, priority,
+  timeout, per-call result, country, and minimum-interval policies.
+- Working Adzuna search adapter with explicit HTTP deadlines, validated response schemas, bounded
+  output, and typed timeout/request/response failures.
+- `JobSearchService` orchestration that searches enabled providers concurrently and isolates
+  individual provider failures.
+- Canonical normalization for titles, locations, descriptions, employment metadata, salaries, work
+  arrangements, and URLs; tracking parameters and fragments are removed deterministically.
+- Stable job identity and content fingerprints.
+- Conservative deduplication within a run and against caller-supplied historical canonical jobs,
+  preserving the reason and canonical-job mapping for every duplicate.
+- Reusable provider contract tests that do not call a live external service.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and PostgreSQL for migration/integration work.
@@ -43,6 +58,18 @@ make check
 For profile extraction, also set `OPENAI_API_KEY` and `PROFILE_EXTRACTION_MODEL` in `.env`. The model
 must support Structured Outputs. The adapter disables provider-side response storage for these
 requests.
+
+To enable the initial search provider, register for Adzuna API credentials and set:
+
+```dotenv
+ADZUNA_ENABLED=true
+ADZUNA_APP_ID=your-app-id
+ADZUNA_APP_KEY=your-app-key
+ADZUNA_COUNTRY=GB
+```
+
+Provider result limits, priority, request timeout, and minimum call interval are configured through
+the remaining search variables in `.env.example`.
 
 Set `DATABASE_URL` in `.env`, create the database, then apply the schema:
 
@@ -79,6 +106,17 @@ operation runs.
 Profile-source history is append-only. One active record is maintained per source slot (the resume,
 manual facts, or a canonical website URL), and every material merged-content or provenance change
 creates the next immutable candidate-profile version.
+
+## Search boundary
+
+`job_notifier.search.create_job_search_service` owns provider HTTP clients and yields the
+provider-neutral `JobSearchService`. The service returns canonical jobs, provider outcomes,
+normalization failures, and duplicate mappings without leaking Adzuna response types into the
+application layer.
+
+Phase 3 can deduplicate against historical jobs supplied by a caller. Persisting search runs,
+provider runs, canonical jobs, and observations is intentionally reserved for Phase 5 of the build
+spec.
 
 ## Database ownership boundary
 

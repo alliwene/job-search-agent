@@ -95,6 +95,30 @@ class SearchSettings(EnvironmentSettings):
     serpapi_api_key: SecretStr | None = Field(default=None, validation_alias="SERPAPI_API_KEY")
     adzuna_app_id: SecretStr | None = Field(default=None, validation_alias="ADZUNA_APP_ID")
     adzuna_app_key: SecretStr | None = Field(default=None, validation_alias="ADZUNA_APP_KEY")
+    adzuna_enabled: bool = Field(default=False, validation_alias="ADZUNA_ENABLED")
+    adzuna_country: str = Field(
+        default="GB",
+        min_length=2,
+        max_length=2,
+        validation_alias="ADZUNA_COUNTRY",
+    )
+    adzuna_priority: int = Field(default=100, ge=0, validation_alias="ADZUNA_PRIORITY")
+    adzuna_max_results: int = Field(
+        default=50,
+        ge=1,
+        le=500,
+        validation_alias="ADZUNA_MAX_RESULTS",
+    )
+    adzuna_max_response_bytes: int = Field(
+        default=5_000_000,
+        ge=1_000,
+        validation_alias="ADZUNA_MAX_RESPONSE_BYTES",
+    )
+    adzuna_minimum_interval_seconds: float = Field(
+        default=1.0,
+        ge=0,
+        validation_alias="ADZUNA_MINIMUM_INTERVAL_SECONDS",
+    )
     max_queries: int = Field(default=8, ge=1, le=50, validation_alias="MAX_SEARCH_QUERIES")
     max_jobs_to_score: int = Field(default=30, ge=1, le=500, validation_alias="MAX_JOBS_TO_SCORE")
     connect_timeout_seconds: float = Field(
@@ -118,6 +142,13 @@ class SearchSettings(EnvironmentSettings):
         le=100,
         validation_alias="DEFAULT_MINIMUM_SCORE",
     )
+
+    @field_validator("adzuna_country")
+    @classmethod
+    def normalize_adzuna_country(cls, value: str) -> str:
+        if not value.isalpha():
+            raise ValueError("ADZUNA_COUNTRY must be a two-letter country code")
+        return value.upper()
 
 
 class NotificationSettings(EnvironmentSettings):

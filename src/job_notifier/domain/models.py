@@ -340,11 +340,17 @@ class RawJob(DomainModel):
 
     provider: str = Field(min_length=1)
     external_id: str | None = None
+    external_id_is_stable: bool = False
     title: str = Field(min_length=1)
     company_name: str = Field(min_length=1)
     location: str | None = None
+    remote_type: WorkArrangement | None = None
     description: str = Field(min_length=1)
     url: str = Field(min_length=1)
+    salary_min: int | None = Field(default=None, ge=0)
+    salary_max: int | None = Field(default=None, ge=0)
+    salary_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    employment_type: EmploymentType | None = None
     posted_at: datetime | None = None
     payload: dict[str, JsonValue] = Field(default_factory=dict)
 
@@ -353,12 +359,40 @@ class RawJob(DomainModel):
     def validate_posted_at(cls, value: datetime | None) -> datetime | None:
         return _require_aware(value, "posted_at")
 
+    @field_validator("url")
+    @classmethod
+    def validate_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("url must be an absolute HTTP(S) URL")
+        return value
+
+    @field_validator("salary_currency")
+    @classmethod
+    def normalize_currency(cls, value: str | None) -> str | None:
+        return value.upper() if value else value
+
+    @model_validator(mode="after")
+    def validate_salary(self) -> "RawJob":
+        if (
+            self.salary_min is not None
+            and self.salary_max is not None
+            and self.salary_max < self.salary_min
+        ):
+            raise ValueError("salary_max cannot be lower than salary_min")
+        if (
+            self.salary_min is not None or self.salary_max is not None
+        ) and not self.salary_currency:
+            raise ValueError("salary_currency is required when a salary bound is set")
+        return self
+
 
 class JobPosting(DomainModel):
     """Canonical job representation shared by every search provider."""
 
     id: UUID
     external_id: str | None = None
+    external_id_is_stable: bool = False
     source: str = Field(min_length=1)
     company_name: str = Field(min_length=1)
     title: str = Field(min_length=1)

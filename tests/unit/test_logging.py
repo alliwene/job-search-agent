@@ -5,7 +5,8 @@ import logging
 from typing import cast
 from uuid import uuid4
 
-from job_notifier.logging import JsonFormatter, bind_log_context
+from job_notifier.config import Settings
+from job_notifier.logging import JsonFormatter, bind_log_context, configure_logging
 
 
 def test_json_formatter_includes_context_and_redacts_secret_fields() -> None:
@@ -42,3 +43,10 @@ def test_log_context_is_reset_after_scope() -> None:
 
     assert "user_id" in scoped
     assert "user_id" not in unscoped
+
+
+def test_http_client_request_logging_is_suppressed_to_protect_query_credentials() -> None:
+    configure_logging(Settings(environment="test", log_level="DEBUG"))
+
+    assert logging.getLogger("httpx").level == logging.WARNING
+    assert logging.getLogger("httpcore").level == logging.WARNING

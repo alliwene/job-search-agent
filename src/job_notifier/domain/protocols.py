@@ -1,4 +1,4 @@
-"""Infrastructure protocols consumed by application services in later phases."""
+"""Infrastructure protocols consumed by application services."""
 
 from collections.abc import Sequence
 from typing import Protocol
