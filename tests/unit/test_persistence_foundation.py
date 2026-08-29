@@ -3,16 +3,27 @@
 import inspect
 import re
 from pathlib import Path
+from typing import cast
 
 import pytest
+from sqlalchemy import UniqueConstraint
 
 from job_notifier.config import DatabaseSettings
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.orm import Base
-from job_notifier.persistence.repositories.jobs import JobRepository
+from job_notifier.persistence.repositories.jobs import (
+    JobEvaluationRepository,
+    JobFilterResultRepository,
+    JobObservationRepository,
+    JobRepository,
+)
 from job_notifier.persistence.repositories.notifications import NotificationRepository
 from job_notifier.persistence.repositories.profiles import CandidateProfileRepository
-from job_notifier.persistence.repositories.runs import SearchRunRepository
+from job_notifier.persistence.repositories.runs import (
+    SearchProviderRunRepository,
+    SearchQueryRepository,
+    SearchRunRepository,
+)
 from job_notifier.persistence.repositories.schedules import ScheduleRepository
 
 _PROJECT_ROOT = Path(__file__).parents[2]
@@ -51,6 +62,38 @@ def test_personalization_metadata_preserves_sources_and_versions() -> None:
     assert tuple(versions.primary_key.columns.keys()) == ("profile_id", "version")
 
 
+def test_phase_five_metadata_contains_complete_business_history() -> None:
+    assert {
+        "search_runs",
+        "search_queries",
+        "search_provider_runs",
+        "jobs",
+        "job_observations",
+        "job_filter_results",
+        "job_evaluations",
+        "notifications",
+    }.issubset(Base.metadata.tables)
+
+    notifications = Base.metadata.tables["notifications"]
+    idempotency_constraint = cast(
+        UniqueConstraint,
+        next(
+            constraint
+            for constraint in notifications.constraints
+            if constraint.name == "uq_notifications_user_idempotency_key"
+        ),
+    )
+    assert tuple(column.name for column in idempotency_constraint.columns) == (
+        "user_id",
+        "idempotency_key",
+    )
+
+    evaluations = Base.metadata.tables["job_evaluations"]
+    assert {"rank_position", "selected", "profile_version", "prompt_version"}.issubset(
+        evaluations.columns.keys()
+    )
+
+
 def test_migration_filename_contains_date_revision_and_slug() -> None:
     migration_files = tuple(sorted((_PROJECT_ROOT / "migrations" / "versions").glob("*.py")))
 
@@ -76,7 +119,12 @@ async def test_database_uses_asyncpg_without_connecting() -> None:
     [
         (CandidateProfileRepository, "get_latest"),
         (JobRepository, "get"),
+        (JobObservationRepository, "list_for_job"),
+        (JobFilterResultRepository, "list_for_run"),
+        (JobEvaluationRepository, "list_for_job"),
         (SearchRunRepository, "get"),
+        (SearchQueryRepository, "list_for_run"),
+        (SearchProviderRunRepository, "list_for_run"),
         (ScheduleRepository, "get"),
         (NotificationRepository, "get"),
     ],

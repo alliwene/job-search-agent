@@ -1,13 +1,23 @@
 """Pure business models and interfaces."""
 
 from job_notifier.domain.enums import (
+    DuplicateReason,
     EmploymentType,
     JobRecommendation,
     NotificationStatus,
     ProfileSourceType,
+    ProviderSearchStatus,
     SearchRunStatus,
     TriggerType,
     WorkArrangement,
+)
+from job_notifier.domain.history import (
+    JobEvaluation,
+    JobFilterRecord,
+    JobObservation,
+    SearchHistory,
+    SearchProviderRun,
+    SearchQueryRecord,
 )
 from job_notifier.domain.models import (
     CandidateProfile,
@@ -35,12 +45,16 @@ from job_notifier.domain.scoring import FilterResult, JobMatchScore
 __all__ = [
     "CandidateProfile",
     "Certification",
+    "DuplicateReason",
     "Education",
     "EmploymentType",
     "ExtractedResumeProfile",
     "ExtractedWebsiteProfile",
     "FilterResult",
+    "JobEvaluation",
+    "JobFilterRecord",
     "JobMatchScore",
+    "JobObservation",
     "JobPosting",
     "JobRecommendation",
     "JobSearchProvider",
@@ -53,9 +67,13 @@ __all__ = [
     "ProfileFacts",
     "ProfileSource",
     "ProfileSourceType",
+    "ProviderSearchStatus",
     "RawJob",
+    "SearchHistory",
     "SearchPreferences",
+    "SearchProviderRun",
     "SearchQuery",
+    "SearchQueryRecord",
     "SearchRun",
     "SearchRunStatus",
     "TriggerType",

@@ -5,6 +5,20 @@ from typing import Protocol, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from job_notifier.persistence.repositories.jobs import (
+    JobEvaluationRepository,
+    JobFilterResultRepository,
+    JobObservationRepository,
+    JobRepository,
+    SqlAlchemyJobEvaluationRepository,
+    SqlAlchemyJobFilterResultRepository,
+    SqlAlchemyJobObservationRepository,
+    SqlAlchemyJobRepository,
+)
+from job_notifier.persistence.repositories.notifications import (
+    NotificationRepository,
+    SqlAlchemyNotificationRepository,
+)
 from job_notifier.persistence.repositories.profile_sources import (
     ProfileSourceRepository,
     SqlAlchemyProfileSourceRepository,
@@ -14,6 +28,14 @@ from job_notifier.persistence.repositories.profiles import (
     SearchPreferencesRepository,
     SqlAlchemyCandidateProfileRepository,
     SqlAlchemySearchPreferencesRepository,
+)
+from job_notifier.persistence.repositories.runs import (
+    SearchProviderRunRepository,
+    SearchQueryRepository,
+    SearchRunRepository,
+    SqlAlchemySearchProviderRunRepository,
+    SqlAlchemySearchQueryRepository,
+    SqlAlchemySearchRunRepository,
 )
 from job_notifier.persistence.repositories.users import SqlAlchemyUserRepository, UserRepository
 
@@ -25,6 +47,14 @@ class UnitOfWork(Protocol):
     profile_sources: ProfileSourceRepository
     profiles: CandidateProfileRepository
     search_preferences: SearchPreferencesRepository
+    search_runs: SearchRunRepository
+    search_queries: SearchQueryRepository
+    provider_runs: SearchProviderRunRepository
+    jobs: JobRepository
+    job_observations: JobObservationRepository
+    filter_results: JobFilterResultRepository
+    evaluations: JobEvaluationRepository
+    notifications: NotificationRepository
 
     async def __aenter__(self) -> Self:
         """Start an isolated transaction scope."""
@@ -43,6 +73,10 @@ class UnitOfWork(Protocol):
         """Commit all staged repository work."""
         ...
 
+    async def flush(self) -> None:
+        """Synchronize staged work while retaining the current transaction."""
+        ...
+
     async def rollback(self) -> None:
         """Rollback all staged repository work."""
         ...
@@ -59,6 +93,14 @@ class SqlAlchemyUnitOfWork:
         self.profile_sources: ProfileSourceRepository
         self.profiles: CandidateProfileRepository
         self.search_preferences: SearchPreferencesRepository
+        self.search_runs: SearchRunRepository
+        self.search_queries: SearchQueryRepository
+        self.provider_runs: SearchProviderRunRepository
+        self.jobs: JobRepository
+        self.job_observations: JobObservationRepository
+        self.filter_results: JobFilterResultRepository
+        self.evaluations: JobEvaluationRepository
+        self.notifications: NotificationRepository
 
     async def __aenter__(self) -> Self:
         if self._session is not None:
@@ -69,6 +111,14 @@ class SqlAlchemyUnitOfWork:
         self.profile_sources = SqlAlchemyProfileSourceRepository(self._session)
         self.profiles = SqlAlchemyCandidateProfileRepository(self._session)
         self.search_preferences = SqlAlchemySearchPreferencesRepository(self._session)
+        self.search_runs = SqlAlchemySearchRunRepository(self._session)
+        self.search_queries = SqlAlchemySearchQueryRepository(self._session)
+        self.provider_runs = SqlAlchemySearchProviderRunRepository(self._session)
+        self.jobs = SqlAlchemyJobRepository(self._session)
+        self.job_observations = SqlAlchemyJobObservationRepository(self._session)
+        self.filter_results = SqlAlchemyJobFilterResultRepository(self._session)
+        self.evaluations = SqlAlchemyJobEvaluationRepository(self._session)
+        self.notifications = SqlAlchemyNotificationRepository(self._session)
         return self
 
     async def __aexit__(
@@ -89,6 +139,10 @@ class SqlAlchemyUnitOfWork:
         session = self._require_session()
         await session.commit()
         self._committed = True
+
+    async def flush(self) -> None:
+        session = self._require_session()
+        await session.flush()
 
     async def rollback(self) -> None:
         session = self._require_session()

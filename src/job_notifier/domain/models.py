@@ -559,6 +559,21 @@ class Notification(DomainModel):
     body: str = Field(min_length=1)
     idempotency_key: str = Field(min_length=1, max_length=512)
     status: NotificationStatus = NotificationStatus.PENDING
+    provider_message_id: str | None = None
+    error_code: str | None = None
+    error_message: str | None = None
+
+    @model_validator(mode="after")
+    def validate_delivery_metadata(self) -> "Notification":
+        if self.status is NotificationStatus.SENT and not self.provider_message_id:
+            raise ValueError("provider_message_id is required for a sent notification")
+        if self.status is NotificationStatus.FAILED and not self.error_code:
+            raise ValueError("error_code is required for a failed notification")
+        if self.status is not NotificationStatus.SENT and self.provider_message_id:
+            raise ValueError("provider_message_id is only valid for a sent notification")
+        if self.status is not NotificationStatus.FAILED and (self.error_code or self.error_message):
+            raise ValueError("error metadata is only valid for a failed notification")
+        return self
 
 
 class NotificationResult(DomainModel):
@@ -575,4 +590,8 @@ class NotificationResult(DomainModel):
             raise ValueError("provider_message_id is required for a sent notification")
         if self.status is NotificationStatus.FAILED and not self.error_code:
             raise ValueError("error_code is required for a failed notification")
+        if self.status is not NotificationStatus.SENT and self.provider_message_id:
+            raise ValueError("provider_message_id is only valid for a sent notification")
+        if self.status is not NotificationStatus.FAILED and (self.error_code or self.error_message):
+            raise ValueError("error metadata is only valid for a failed notification")
         return self

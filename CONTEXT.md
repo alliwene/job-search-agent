@@ -53,6 +53,15 @@ _Avoid_: Search preferences, overrides
 A bounded expression of one role-and-location hypothesis used to ask job providers for listings.
 _Avoid_: Search run, keywords
 
+**Search Run**:
+One execution of the user's job-intelligence workflow against a fixed candidate-profile version and
+configuration version.
+_Avoid_: Search query, schedule
+
+**Search Provider Run**:
+The outcome and timing of asking one provider to execute one search query within a search run.
+_Avoid_: Search run, job observation
+
 **Raw Job**:
 A transient job listing translated from one provider response but not yet normalized into the
 system's canonical representation.
@@ -64,7 +73,8 @@ or providers discover it.
 _Avoid_: Raw job, job result
 
 **Job Observation**:
-Evidence that a particular search query and provider discovered a job posting at a point in time.
+Immutable evidence that a particular search query and provider discovered a job posting at a point
+in time, including the observed listing snapshot even if the canonical job later changes.
 _Avoid_: Job posting, duplicate
 
 **Duplicate Match**:
@@ -96,3 +106,8 @@ _Avoid_: Hard filter, rank
 A job posting that passed hard filters, met the user's minimum match score, and remained within the
 configured ranked-result limit for a search run.
 _Avoid_: Accepted job, notification
+
+**Notification Intent**:
+A durable, idempotent instruction to notify one user through one channel, whose delivery status may
+advance without creating a second intent.
+_Avoid_: Notification result, email

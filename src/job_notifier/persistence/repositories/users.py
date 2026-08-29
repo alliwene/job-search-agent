@@ -1,5 +1,6 @@
 """User repository contract and SQLAlchemy implementation."""
 
+from datetime import UTC
 from typing import Protocol
 from uuid import UUID
 
@@ -63,6 +64,14 @@ class SqlAlchemyUserRepository:
         return User(
             id=row.id,
             is_active=row.is_active,
-            created_at=row.created_at,
-            updated_at=row.updated_at,
+            created_at=(
+                row.created_at
+                if row.created_at.tzinfo is not None
+                else row.created_at.replace(tzinfo=UTC)
+            ),
+            updated_at=(
+                row.updated_at
+                if row.updated_at.tzinfo is not None
+                else row.updated_at.replace(tzinfo=UTC)
+            ),
         )

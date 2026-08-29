@@ -6,11 +6,17 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from job_notifier.domain.enums import JobRecommendation, SearchRunStatus, TriggerType
+from job_notifier.domain.enums import (
+    JobRecommendation,
+    NotificationStatus,
+    SearchRunStatus,
+    TriggerType,
+)
 from job_notifier.domain.models import (
     CandidateProfile,
     JobPosting,
     JobSearchSchedule,
+    Notification,
     SearchPreferences,
     SearchRun,
 )
@@ -132,3 +138,23 @@ def test_terminal_search_run_requires_completion_time() -> None:
             graph_version="graph-v1",
             configuration_version="foundation-v1",
         )
+
+
+def test_notification_delivery_metadata_matches_status() -> None:
+    values = {
+        "id": uuid4(),
+        "user_id": uuid4(),
+        "search_run_id": uuid4(),
+        "channel": "email",
+        "destination": "user@example.test",
+        "subject": "Matches",
+        "body": "One match.",
+        "idempotency_key": "stable-key",
+        "status": NotificationStatus.SENT,
+    }
+
+    with pytest.raises(ValidationError, match="provider_message_id"):
+        Notification.model_validate(values)
+
+    values["provider_message_id"] = "provider-1"
+    assert Notification.model_validate(values).status is NotificationStatus.SENT

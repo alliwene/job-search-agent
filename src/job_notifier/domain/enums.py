@@ -62,3 +62,18 @@ class JobRecommendation(StrEnum):
     APPLY = "apply"
     CONSIDER = "consider"
     SKIP = "skip"
+
+
+class ProviderSearchStatus(StrEnum):
+    """Outcome of one provider invocation."""
+
+    SUCCESS = "success"
+    FAILED = "failed"
+
+
+class DuplicateReason(StrEnum):
+    """Deterministic evidence used to identify the same job posting."""
+
+    PROVIDER_EXTERNAL_ID = "provider_external_id"
+    CANONICAL_URL = "canonical_url"
+    CONTENT_SIGNATURE = "content_signature"

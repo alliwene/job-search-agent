@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 4.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 5.
 
 ## Phase 1 capabilities
 
@@ -58,6 +58,20 @@ later phases and are intentionally not stubbed with fake behavior.
 - Deterministic ranking by score, recency, and canonical identity, followed by the user's minimum
   score and a configured result-volume limit.
 - Deterministic fake-LLM golden cases; normal test runs make no live model calls.
+
+## Phase 5 capabilities
+
+- PostgreSQL history for search runs, generated queries, provider invocations, canonical jobs,
+  observations, filter results, semantic evaluations, and notification intents.
+- Composite ownership foreign keys from every user-owned child record back to its run, query, and
+  provider invocation, backed by ownership-scoped repository reads.
+- Canonical jobs retain their latest representation while immutable observations preserve the
+  exact normalized listing snapshot seen during each discovery.
+- Append-only evaluation history retains rank/selection state, component scores, recommendations,
+  explanations, model names, prompt versions, scoring-policy versions, profile versions, and
+  evaluation times.
+- Transactional `SearchHistoryService` persistence with rollback on any invalid child record.
+- Database-enforced notification idempotency and durable pending, sending, sent, and failed states.
 
 ## Local setup
 
@@ -132,24 +146,32 @@ provider-neutral `JobSearchService`. The service returns canonical jobs, provide
 normalization failures, and duplicate mappings without leaking Adzuna response types into the
 application layer.
 
-Phase 3 can deduplicate against historical jobs supplied by a caller. Persisting search runs,
-provider runs, canonical jobs, and observations is intentionally reserved for Phase 5 of the build
-spec.
+Phase 3 can deduplicate against historical jobs supplied by a caller. Phase 5 now provides the
+canonical-job and observation repositories needed to load that history and retain every new
+discovery.
 
 ## Scoring boundary
 
 `job_notifier.scoring.create_job_scoring_service` owns the OpenAI client and yields a
 provider-neutral `JobScoringService`. Its `evaluate(...)` operation records one filter decision per
 job, scores only eligible jobs, isolates per-job model failures, and returns ranked and selected
-jobs. Phase 5 will persist these transient filter decisions and evaluations without changing the
-Phase 4 interface.
+jobs. Phase 5 stores those filter decisions and evaluations with the profile, prompt, model, and
+scoring-policy versions needed to explain historical results.
+
+## Search-history boundary
+
+`job_notifier.persistence.SearchHistoryService` commits a validated `SearchHistory` aggregate in
+one transaction. The aggregate keeps every query, provider outcome, observed listing snapshot,
+filter decision, and evaluation connected to its owning user and search run. Run summaries and
+notification delivery states have explicit update operations; observations and evaluations remain
+append-only.
 
 ## Database ownership boundary
 
 Every user-owned repository method includes `user_id`; callers cannot fetch a profile, job, run,
-schedule, or notification by an entity identifier alone. Phase 1 provides the contracts and a
-transactional SQLAlchemy unit of work. Phase 2 adds concrete profile-source, candidate-profile
-version, and search-preference repositories; later phases add their own schemas incrementally.
+schedule, or notification by an entity identifier alone. The transactional SQLAlchemy unit of work
+now exposes concrete repositories for profile data and complete search history. Database foreign
+keys repeat the ownership boundary so an inconsistent cross-user history cannot be committed.
 
 ## Commands
 

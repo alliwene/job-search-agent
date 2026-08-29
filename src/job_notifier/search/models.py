@@ -1,25 +1,10 @@
 """Application-level values for search execution and deduplication."""
 
 from dataclasses import dataclass
-from enum import StrEnum
 from uuid import UUID
 
+from job_notifier.domain.enums import DuplicateReason, ProviderSearchStatus
 from job_notifier.domain.models import JobPosting
-
-
-class ProviderSearchStatus(StrEnum):
-    """Outcome of one provider invocation."""
-
-    SUCCESS = "success"
-    FAILED = "failed"
-
-
-class DuplicateReason(StrEnum):
-    """Deterministic evidence used to identify the same job posting."""
-
-    PROVIDER_EXTERNAL_ID = "provider_external_id"
-    CANONICAL_URL = "canonical_url"
-    CONTENT_SIGNATURE = "content_signature"
 
 
 @dataclass(frozen=True, slots=True)
