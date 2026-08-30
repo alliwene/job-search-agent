@@ -1,9 +1,21 @@
-"""Authenticated FastAPI management, history, and service-control routes."""
+"""Operational probes plus authenticated management and service-control routes."""
 
+import hmac
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Response, UploadFile, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    File,
+    Header,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
+from fastapi.responses import JSONResponse, PlainTextResponse
 
 from job_notifier.api.dependencies import (
     current_user,
@@ -75,6 +87,55 @@ Dispatcher = Annotated[
     AuthenticatedPrincipal,
     Depends(require_service_permission("runs:dispatch")),
 ]
+
+
+@router.get("/health/live", include_in_schema=False)
+async def liveness() -> dict[str, str]:
+    """Confirm only that the API process can serve requests."""
+    return {"status": "alive"}
+
+
+@router.get("/health/ready", include_in_schema=False)
+async def readiness(runtime: Runtime) -> Response:
+    """Require database access and the exact production Alembic head."""
+    if runtime.health is None:
+        return JSONResponse(
+            content={"status": "not_ready", "database": False, "migrations": False},
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        )
+    result = await runtime.health.readiness()
+    response_status = status.HTTP_200_OK if result.ready else status.HTTP_503_SERVICE_UNAVAILABLE
+    return JSONResponse(
+        content={
+            "status": "ready" if result.ready else "not_ready",
+            "database": result.database,
+            "migrations": result.migrations,
+        },
+        status_code=response_status,
+    )
+
+
+@router.get("/metrics", include_in_schema=False, response_class=PlainTextResponse)
+async def metrics(
+    runtime: Runtime,
+    authorization: Annotated[str | None, Header()] = None,
+) -> PlainTextResponse:
+    """Expose aggregate business and cost metrics behind a dedicated bearer secret."""
+    monitoring = runtime.settings.monitoring
+    if not monitoring.enabled or monitoring.api_key is None or runtime.metrics is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="not found")
+    scheme, _, supplied = (authorization or "").partition(" ")
+    expected = monitoring.api_key.get_secret_value()
+    if scheme.lower() != "bearer" or not hmac.compare_digest(supplied, expected):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="invalid or missing monitoring token",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return PlainTextResponse(
+        await runtime.metrics.render(),
+        media_type="text/plain; version=0.0.4",
+    )
 
 
 @router.get("/me", response_model=MeResponse)

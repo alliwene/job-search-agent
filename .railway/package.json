@@ -1,0 +1,8 @@
+{
+  "name": "job-notifier-railway-iac",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "railway": "3.11.0"
+  }
+}

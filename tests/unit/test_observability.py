@@ -15,7 +15,7 @@ from openai.types.responses.response_usage import (
     ResponseUsage,
 )
 
-from job_notifier.config import LangSmithSettings, Settings
+from job_notifier.config import CostGuardSettings, LangSmithSettings, Settings
 from job_notifier.domain.enums import TriggerType
 from job_notifier.domain.models import (
     CandidateProfile,
@@ -41,7 +41,13 @@ from job_notifier.observability.tracing import (
     build_root_tags,
     create_job_search_graph_runner,
 )
-from job_notifier.observability.usage import record_openai_usage
+from job_notifier.observability.usage import (
+    LLMUsageBudgetExceededError,
+    collect_llm_usage,
+    record_llm_call_completed,
+    record_llm_call_started,
+    record_openai_usage,
+)
 from job_notifier.personalization.profile_extractor import OpenAIProfileExtractor
 from job_notifier.personalization.website_parser import WebsiteParser
 from job_notifier.scoring.scorer import OpenAIJobScorer
@@ -326,6 +332,39 @@ def test_openai_usage_is_attached_without_prompt_or_response_content(
         "input_token_details": {"cache_read": 3},
         "output_token_details": {"reasoning": 2},
     }
+
+
+def test_per_run_llm_usage_enforces_call_caps_and_estimates_cost() -> None:
+    limits = CostGuardSettings(
+        _env_file=None,
+        max_llm_calls_per_run=1,
+        max_llm_input_tokens_per_run=10,
+        max_llm_output_tokens_per_run=5,
+        input_cost_usd_per_million_tokens="2",
+        output_cost_usd_per_million_tokens="10",
+    )
+    usage = ResponseUsage(
+        input_tokens=10,
+        input_tokens_details=InputTokensDetails(cached_tokens=0, cache_write_tokens=0),
+        output_tokens=5,
+        output_tokens_details=OutputTokensDetails(reasoning_tokens=0),
+        total_tokens=15,
+    )
+
+    with collect_llm_usage(limits) as collector:
+        record_llm_call_started()
+        record_openai_usage(usage)
+        record_llm_call_completed(duration_ms=250, failed=False)
+        with pytest.raises(LLMUsageBudgetExceededError, match="call limit"):
+            record_llm_call_started()
+        snapshot = collector.snapshot()
+
+    assert snapshot.calls == 1
+    assert snapshot.errors == 0
+    assert snapshot.duration_ms == 250
+    assert snapshot.total_tokens == 15
+    assert snapshot.estimated_cost_microusd == 70
+    assert snapshot.budget_exceeded is True
 
 
 @pytest.mark.asyncio

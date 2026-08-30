@@ -2,9 +2,15 @@
 
 from collections.abc import Awaitable, Callable
 from functools import wraps
+from time import perf_counter
 from typing import Any, ParamSpec, TypeVar, cast
 
 from langsmith import get_current_run_tree, traceable
+
+from job_notifier.observability.usage import (
+    record_llm_call_completed,
+    record_llm_call_started,
+)
 
 P = ParamSpec("P")
 R = TypeVar("R")
@@ -26,13 +32,28 @@ def trace_boundary(
     ) -> Callable[P, Awaitable[R]]:
         @wraps(function)
         async def redact_boundary_errors(*args: P.args, **kwargs: P.kwargs) -> R:
+            is_llm_call = run_type == "llm"
+            if is_llm_call:
+                record_llm_call_started()
+            started_at = perf_counter()
             try:
-                return await function(*args, **kwargs)
+                result = await function(*args, **kwargs)
             except Exception:
+                if is_llm_call:
+                    record_llm_call_completed(
+                        duration_ms=round((perf_counter() - started_at) * 1_000),
+                        failed=True,
+                    )
                 run = get_current_run_tree()
                 if run is not None:
                     run.end(error=f"{name} failed")
                 raise
+            if is_llm_call:
+                record_llm_call_completed(
+                    duration_ms=round((perf_counter() - started_at) * 1_000),
+                    failed=False,
+                )
+            return result
 
         traced = traceable(
             name=name,

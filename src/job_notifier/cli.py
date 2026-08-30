@@ -33,8 +33,8 @@ def main(argv: Sequence[str] | None = None) -> None:
 
         uvicorn.run(
             "job_notifier.api.app:create_app",
-            host=arguments.host,
-            port=arguments.port,
+            host=arguments.host or settings.server.host,
+            port=arguments.port or settings.server.port,
             log_level=settings.log_level.lower(),
             factory=True,
         )
@@ -117,8 +117,8 @@ def _parser() -> argparse.ArgumentParser:
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="validate settings and report readiness")
     api = commands.add_parser("api", help="serve the authenticated management API")
-    api.add_argument("--host", default="127.0.0.1")
-    api.add_argument("--port", type=int, default=8000)
+    api.add_argument("--host")
+    api.add_argument("--port", type=int)
     commands.add_parser("dispatch-due", help="claim and execute one finite due-schedule batch")
     run_now = commands.add_parser("run-now", help="run immediately for a trusted internal user")
     run_now.add_argument("--user-id", type=UUID, required=True)

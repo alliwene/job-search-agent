@@ -1,5 +1,6 @@
 """Centralized application configuration backed by Pydantic Settings."""
 
+from decimal import Decimal
 from enum import StrEnum
 from functools import lru_cache
 from urllib.parse import urlsplit
@@ -325,6 +326,79 @@ class SchedulingSettings(EnvironmentSettings):
         return self
 
 
+class ServerSettings(EnvironmentSettings):
+    """HTTP listener and operational probe configuration."""
+
+    host: str = Field(default="127.0.0.1", validation_alias="API_HOST")
+    port: int = Field(
+        default=8000,
+        ge=1,
+        le=65_535,
+        validation_alias=AliasChoices("PORT", "API_PORT"),
+    )
+    healthcheck_timeout_seconds: float = Field(
+        default=3.0,
+        gt=0,
+        le=30,
+        validation_alias="HEALTHCHECK_TIMEOUT_SECONDS",
+    )
+
+
+class CostGuardSettings(EnvironmentSettings):
+    """Hard per-search-run ceilings and model-price inputs for spend control."""
+
+    max_llm_calls_per_run: int = Field(
+        default=32,
+        ge=1,
+        le=1_000,
+        validation_alias="MAX_LLM_CALLS_PER_RUN",
+    )
+    max_llm_input_tokens_per_run: int = Field(
+        default=500_000,
+        ge=1,
+        validation_alias="MAX_LLM_INPUT_TOKENS_PER_RUN",
+    )
+    max_llm_output_tokens_per_run: int = Field(
+        default=100_000,
+        ge=1,
+        validation_alias="MAX_LLM_OUTPUT_TOKENS_PER_RUN",
+    )
+    max_estimated_cost_usd_per_run: Decimal = Field(
+        default=Decimal("5.00"),
+        gt=0,
+        validation_alias="MAX_ESTIMATED_LLM_COST_USD_PER_RUN",
+    )
+    input_cost_usd_per_million_tokens: Decimal = Field(
+        default=Decimal("0"),
+        ge=0,
+        validation_alias="LLM_INPUT_COST_USD_PER_MILLION_TOKENS",
+    )
+    output_cost_usd_per_million_tokens: Decimal = Field(
+        default=Decimal("0"),
+        ge=0,
+        validation_alias="LLM_OUTPUT_COST_USD_PER_MILLION_TOKENS",
+    )
+
+
+class MonitoringSettings(EnvironmentSettings):
+    """Access policy for aggregate Prometheus business metrics."""
+
+    enabled: bool = Field(default=False, validation_alias="MONITORING_ENABLED")
+    api_key: SecretStr | None = Field(default=None, validation_alias="MONITORING_API_KEY")
+    lookback_days: int = Field(
+        default=7,
+        ge=1,
+        le=90,
+        validation_alias="MONITORING_LOOKBACK_DAYS",
+    )
+
+    @model_validator(mode="after")
+    def validate_credentials(self) -> "MonitoringSettings":
+        if self.enabled and (self.api_key is None or not self.api_key.get_secret_value().strip()):
+            raise ValueError("MONITORING_API_KEY is required when monitoring is enabled")
+        return self
+
+
 class AuthSettings(EnvironmentSettings):
     """Fail-closed access-token verification and identity-provisioning policy."""
 
@@ -486,6 +560,9 @@ class Settings(EnvironmentSettings):
     scoring: ScoringSettings = Field(default_factory=ScoringSettings)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     scheduling: SchedulingSettings = Field(default_factory=SchedulingSettings)
+    server: ServerSettings = Field(default_factory=ServerSettings)
+    cost_guards: CostGuardSettings = Field(default_factory=CostGuardSettings)
+    monitoring: MonitoringSettings = Field(default_factory=MonitoringSettings)
     auth: AuthSettings = Field(default_factory=AuthSettings)
     personalization: PersonalizationSettings = Field(default_factory=PersonalizationSettings)
 

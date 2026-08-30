@@ -1,0 +1,44 @@
+name: Deploy production
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  railway:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    environment: production
+    env:
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+      RAILWAY_ENVIRONMENT_ID: ${{ secrets.RAILWAY_ENVIRONMENT_ID }}
+    steps:
+      - name: Check out the tested revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+
+      - name: Install pinned Railway tooling
+        run: |
+          npm install --global @railway/cli@5.45.10
+          npm ci --prefix .railway
+
+      - name: Apply non-destructive infrastructure changes
+        run: railway config apply --yes
+
+      - name: Deploy API
+        run: railway up --ci --service job-notifier-api
+
+      - name: Deploy finite dispatcher
+        run: railway up --ci --service job-notifier-dispatcher

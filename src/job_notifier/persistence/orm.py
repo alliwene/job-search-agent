@@ -355,6 +355,50 @@ class SearchRunRow(Base):
     error_message: Mapped[str | None] = mapped_column(Text)
 
 
+class SearchRunUsageRow(Base):
+    """Content-free per-run LLM usage for cost controls and production metrics."""
+
+    __tablename__ = "search_run_usage"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["search_run_id", "user_id"],
+            ["search_runs.id", "search_runs.user_id"],
+            name="fk_search_run_usage_run_owner",
+        ),
+        CheckConstraint(
+            "llm_calls >= 0 AND llm_errors >= 0 AND llm_duration_ms >= 0 AND "
+            "input_tokens >= 0 AND output_tokens >= 0 AND total_tokens >= 0 AND "
+            "estimated_cost_microusd >= 0",
+            name="ck_search_run_usage_nonnegative",
+        ),
+        CheckConstraint(
+            "total_tokens = input_tokens + output_tokens",
+            name="ck_search_run_usage_token_total",
+        ),
+        CheckConstraint(
+            "llm_errors <= llm_calls",
+            name="ck_search_run_usage_error_count",
+        ),
+        Index("ix_search_run_usage_user", "user_id", "created_at"),
+    )
+
+    search_run_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    llm_calls: Mapped[int] = mapped_column(Integer, nullable=False)
+    llm_errors: Mapped[int] = mapped_column(Integer, nullable=False)
+    llm_duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    input_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    output_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    total_tokens: Mapped[int] = mapped_column(Integer, nullable=False)
+    estimated_cost_microusd: Mapped[int] = mapped_column(Integer, nullable=False)
+    budget_exceeded: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+
 class SearchQueryRow(Base):
     """A generated query preserved with its run ownership."""
 

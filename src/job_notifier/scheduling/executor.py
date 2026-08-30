@@ -1,5 +1,6 @@
 """One execution boundary shared by scheduled and manual job-search runs."""
 
+import logging
 from typing import Protocol
 from uuid import UUID
 
@@ -12,7 +13,9 @@ from job_notifier.observability.tracing import (
     JobSearchGraphRunner,
     create_job_search_graph_runner,
 )
+from job_notifier.observability.usage import collect_llm_usage
 from job_notifier.persistence.database import Database
+from job_notifier.persistence.usage import persist_run_usage
 
 
 class SearchRunExecutor(Protocol):
@@ -55,16 +58,58 @@ class JobSearchRunExecutor:
         trigger_type: TriggerType,
     ) -> JobSearchState:
         """Build run-scoped clients and invoke the exact same graph for every trigger."""
-        async with create_run_context(
-            settings=self._settings,
-            database=self._database,
-            user_id=user_id,
-            search_run_id=search_run_id,
-            schedule_id=schedule_id,
-            trigger_type=trigger_type,
-            notifications=self._notifications,
-        ) as context:
-            return await self._runner.run(context)
+        logger = logging.getLogger(self._settings.service_name)
+        state: JobSearchState | None = None
+        with collect_llm_usage(self._settings.cost_guards) as usage:
+            try:
+                async with create_run_context(
+                    settings=self._settings,
+                    database=self._database,
+                    user_id=user_id,
+                    search_run_id=search_run_id,
+                    schedule_id=schedule_id,
+                    trigger_type=trigger_type,
+                    notifications=self._notifications,
+                ) as context:
+                    state = await self._runner.run(context)
+                    return state
+            finally:
+                snapshot = usage.snapshot()
+                try:
+                    persisted = await persist_run_usage(
+                        self._database,
+                        user_id=user_id,
+                        search_run_id=search_run_id,
+                        usage=snapshot,
+                    )
+                except Exception:
+                    persisted = False
+                    logger.warning(
+                        "search_run_usage_persistence_failed",
+                        extra={
+                            "operation": "persist_run_usage",
+                            "user_id": str(user_id),
+                            "search_run_id": str(search_run_id),
+                        },
+                    )
+                logger.info(
+                    "search_run_usage",
+                    extra={
+                        "operation": "search_run_usage",
+                        "user_id": str(user_id),
+                        "search_run_id": str(search_run_id),
+                        "status": state.get("status", "failed") if state else "failed",
+                        "llm_calls": snapshot.calls,
+                        "llm_errors": snapshot.errors,
+                        "llm_duration_ms": snapshot.duration_ms,
+                        "llm_input_tokens": snapshot.input_tokens,
+                        "llm_output_tokens": snapshot.output_tokens,
+                        "llm_total_tokens": snapshot.total_tokens,
+                        "llm_estimated_cost_microusd": snapshot.estimated_cost_microusd,
+                        "llm_budget_exceeded": snapshot.budget_exceeded,
+                        "usage_persisted": persisted,
+                    },
+                )
 
     def close(self) -> None:
         """Flush tracing resources owned by the process-level runner."""

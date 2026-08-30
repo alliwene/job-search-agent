@@ -17,6 +17,12 @@ from job_notifier.auth.verifier import (
     JwksKeyResolver,
 )
 from job_notifier.config import Settings
+from job_notifier.observability.operations import (
+    DatabaseHealthService,
+    HealthChecker,
+    MetricsReader,
+    PrometheusMetricsService,
+)
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from job_notifier.personalization.factory import create_personalization_service
@@ -59,6 +65,8 @@ class ApiRuntime:
     manual_runs: ManualRunner
     dispatcher: ScheduleDispatcher
     personalization_factory: PersonalizationFactory
+    health: HealthChecker | None = None
+    metrics: MetricsReader | None = None
     close_callback: CloseCallback | None = None
 
     async def close(self) -> None:
@@ -128,6 +136,14 @@ def create_api_runtime(settings: Settings) -> ApiRuntime:
         personalization_factory=lambda: create_personalization_service(
             settings=settings,
             database=database,
+        ),
+        health=DatabaseHealthService(
+            database,
+            timeout_seconds=settings.server.healthcheck_timeout_seconds,
+        ),
+        metrics=PrometheusMetricsService(
+            database,
+            lookback_days=settings.monitoring.lookback_days,
         ),
         close_callback=close,
     )

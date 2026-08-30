@@ -26,8 +26,9 @@ from job_notifier.api.management import ManagementService
 from job_notifier.api.runtime import ApiRuntime
 from job_notifier.auth.service import IdentityService
 from job_notifier.auth.verifier import Auth0AccessTokenVerifier, JwksKeyResolver
-from job_notifier.config import AuthSettings, Environment, Settings
+from job_notifier.config import AuthSettings, Environment, MonitoringSettings, Settings
 from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.observability.operations import Readiness
 from job_notifier.persistence.orm import Base, CandidateProfileRow, CandidateProfileVersionRow
 from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from job_notifier.personalization.models import PersonalizationRequest, PersonalizationResult
@@ -95,6 +96,16 @@ class _Dispatcher:
     async def dispatch_due(self) -> DispatchBatchResult:
         self.calls += 1
         return DispatchBatchResult(started_at=_NOW, completed_at=_NOW, outcomes=())
+
+
+class _Health:
+    async def readiness(self) -> Readiness:
+        return Readiness(ready=True, database=True, migrations=True)
+
+
+class _Metrics:
+    async def render(self) -> str:
+        return "job_notifier_search_runs_day 1\n"
 
 
 class _Personalizer:
@@ -245,6 +256,34 @@ async def test_me_fails_closed_and_maps_subject_to_one_internal_user() -> None:
     assert first.status_code == 200
     assert first.json()["user_id"] == second.json()["user_id"]
     assert first.json()["permissions"] == ["profile:read"]
+
+
+@pytest.mark.asyncio
+async def test_operational_endpoints_are_public_or_use_a_dedicated_secret() -> None:
+    context = await _api_context()
+    context.runtime.health = _Health()
+    context.runtime.metrics = _Metrics()
+    context.runtime.settings.monitoring = MonitoringSettings(
+        _env_file=None,
+        enabled=True,
+        api_key="metrics-secret",
+    )
+    try:
+        live = await context.client.get("/health/live")
+        ready = await context.client.get("/health/ready")
+        missing = await context.client.get("/metrics")
+        authorized = await context.client.get(
+            "/metrics",
+            headers={"Authorization": "Bearer metrics-secret"},
+        )
+    finally:
+        await context.close()
+
+    assert live.json() == {"status": "alive"}
+    assert ready.json() == {"status": "ready", "database": True, "migrations": True}
+    assert missing.status_code == 401
+    assert authorized.status_code == 200
+    assert authorized.text == "job_notifier_search_runs_day 1\n"
 
 
 @pytest.mark.asyncio

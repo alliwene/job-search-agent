@@ -1,7 +1,7 @@
 UV_CACHE_DIR ?= /tmp/job-notifier-uv-cache
 UV := env UV_CACHE_DIR=$(UV_CACHE_DIR) uv
 
-.PHONY: install format lint typecheck test test-unit test-integration check graph db-upgrade run api dispatch-due
+.PHONY: install format lint typecheck test test-unit test-integration check dev graph db-upgrade run api dispatch-due docker-build
 
 install:
 	$(UV) sync --locked
@@ -28,6 +28,9 @@ test-integration:
 
 check: lint typecheck test
 
+dev:
+	$(UV) run uvicorn job_notifier.api.app:create_app --factory --reload --host 127.0.0.1 --port 8000
+
 graph:
 	$(UV) run python -c "from job_notifier.graph import graph; print(graph.get_graph().draw_mermaid())"
 
@@ -42,3 +45,6 @@ api:
 
 dispatch-due:
 	$(UV) run job-notifier dispatch-due
+
+docker-build:
+	docker build --tag job-notifier:local .

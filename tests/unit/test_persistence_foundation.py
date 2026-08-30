@@ -139,6 +139,24 @@ def test_phase_nine_metadata_maps_external_subjects_without_email_identity() -> 
     )
 
 
+def test_phase_ten_metadata_tracks_content_free_run_usage() -> None:
+    usage = Base.metadata.tables["search_run_usage"]
+
+    assert {
+        "search_run_id",
+        "user_id",
+        "llm_calls",
+        "llm_errors",
+        "llm_duration_ms",
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "estimated_cost_microusd",
+        "budget_exceeded",
+        "created_at",
+    } == set(usage.columns.keys())
+
+
 def test_migration_filename_contains_date_revision_and_slug() -> None:
     migration_files = tuple(sorted((_PROJECT_ROOT / "migrations" / "versions").glob("*.py")))
 

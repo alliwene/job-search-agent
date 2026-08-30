@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 9.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 10.
 
 ## Phase 1 capabilities
 
@@ -143,15 +143,41 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - `/internal/dispatch` accepts only a machine-to-machine token with `runs:dispatch`; human tokens are
   denied. The Railway CLI worker remains the preferred path and still needs no Auth0 token.
 
+## Phase 10 capabilities
+
+- A locked, multi-stage `uv` Docker build installs the application non-editably, leaves build tools
+  out of the runtime image, runs as a dedicated non-root user, and bakes in no credentials.
+- Public `/health/live` and `/health/ready` probes distinguish process liveness from PostgreSQL and
+  exact-Alembic-head readiness. Railway routes traffic only after the readiness probe succeeds.
+- Every search run has hard LLM call, input-token, output-token, and estimated-cost ceilings. The
+  existing query, provider-result, scoring-concurrency, scoring-volume, and notification-volume
+  bounds remain the first cost-control layer.
+- Content-free per-run LLM usage is persisted alongside search history: calls, failures, latency,
+  input/output tokens, estimated micro-dollar cost, and budget breaches. Prompts and responses are
+  never added to the usage record.
+- A bearer-protected Prometheus endpoint aggregates runs, provider health, job funnel, LLM usage,
+  estimated cost, and notification outcomes over a configurable lookback window.
+- GitHub Actions runs formatting, linting, type checking, non-live tests, and a Docker build before a
+  successful `main` revision can enter the approval-protected Railway deployment workflow.
+- Railway Infrastructure as Code defines managed PostgreSQL, the API with a migration release step,
+  and a finite dispatcher cron service. Secret values remain managed by Railway via `preserve()`.
+
 ## Local setup
 
-Prerequisites are Python 3.13+, `uv`, and PostgreSQL for migration/integration work.
+Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
 
 ```bash
 cp .env.example .env
 make install
+docker compose up -d postgres
+make db-upgrade
 make check
+make dev
 ```
+
+The API is then available at `http://localhost:8000`; liveness and readiness are exposed at
+`/health/live` and `/health/ready`. `make dev` enables reload for local development. `make api` runs
+the non-reloading listener used by the container.
 
 For profile extraction and graph query generation, also set `OPENAI_API_KEY`,
 `PROFILE_EXTRACTION_MODEL`, and `QUERY_MODEL` in `.env`. The models must support Structured Outputs.
@@ -258,7 +284,8 @@ Clients request an access token for `AUTH0_AUDIENCE` and send it as
 
 The optional `/internal/dispatch` route requires a distinct Auth0 Machine-to-Machine application
 whose client-credentials grant contains only `runs:dispatch`. Do not grant that permission to the
-human application. Railway cron should continue running `uv run job-notifier dispatch-due` directly.
+human application. Railway cron should continue running the internal `job-notifier dispatch-due`
+command directly (or `uv run job-notifier dispatch-due` from a source checkout).
 
 ## Schedule management and manual runs
 
@@ -291,12 +318,82 @@ Schedules reject six/seven-field expressions and impossible strict dates.
 `run-now` remains a trusted internal command. The public `/me/search` endpoint resolves `user_id`
 from the validated authenticated principal and never accepts it from a request body.
 
-## Railway cron dispatcher
-
-Create a Railway Cron service from this repository with this start command:
+To invoke the complete graph locally, first create a user, profile, and preferences through the API
+or trusted bootstrap tooling, then run:
 
 ```bash
-uv run job-notifier dispatch-due
+uv run job-notifier run-now \
+  --user-id 00000000-0000-0000-0000-000000000001
+```
+
+This uses the same executor, usage meter, persistence, notification boundary, and finalization path
+as a scheduled run.
+
+## Production deployment on Railway
+
+The repository contains current Railway Infrastructure as Code in `.railway/railway.ts`; legacy
+`railway.json`/`railway.toml` Config as Code is deliberately not used. The desired project contains:
+
+- managed PostgreSQL;
+- `job-notifier-api`, built from `Dockerfile`, with `alembic upgrade head` as its pre-deploy command
+  and `/health/ready` as its traffic health check;
+- `job-notifier-dispatcher`, running `job-notifier dispatch-due` on `*/5 * * * *` UTC and exiting
+  after each finite batch.
+
+The five-minute outer poll does not increase LLM usage for weekly schedules: PostgreSQL remains the
+source of truth, and only rows whose timezone-aware `next_run_at` is due execute a graph. A weekly
+user schedule such as `0 9 * * 1` still runs once each Monday in that schedule's IANA timezone.
+
+Initial setup:
+
+1. Create an empty Railway project and a `production` environment. Install Railway CLI 5.42.1 or
+   newer, authenticate, and link this checkout to that project/environment.
+2. Run `npm ci --prefix .railway`, then review `railway config plan` and apply it with
+   `railway config apply`. Review every plan; destructive changes require separate confirmation.
+3. In both application services, set `OPENAI_API_KEY`, `QUERY_MODEL`, `SCORING_MODEL`,
+   `PROFILE_EXTRACTION_MODEL`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY`,
+   `AUTH0_ISSUER`, `AUTH0_AUDIENCE`, and `AUTH0_JWKS_URL`. Set `RESEND_API_KEY` and `EMAIL_FROM`
+   when an email coordinator is composed.
+4. Set current model prices in `LLM_INPUT_COST_USD_PER_MILLION_TOKENS` and
+   `LLM_OUTPUT_COST_USD_PER_MILLION_TOKENS` on both services. Zero keeps token/call ceilings active
+   but makes the monetary estimate zero, so production should use the actual prices for its models.
+   If roles use different models, use the highest applicable input and output rates so the guard is
+   conservative.
+5. On the API service, set a randomly generated `MONITORING_API_KEY`. Never reuse an Auth0 client
+   secret, OpenAI key, or Railway token for monitoring.
+6. Add a GitHub `production` environment, require reviewer approval, and add its project-scoped
+   `RAILWAY_TOKEN` and `RAILWAY_ENVIRONMENT_ID` secrets. Protect `main` and require the `CI / quality`
+   check. The deploy workflow checks out the exact tested SHA, applies only non-destructive IaC
+   changes automatically, deploys the API, waits for its migration/readiness gate, then deploys the
+   dispatcher.
+
+The Docker image contains no `.env` file. Runtime credentials are injected only by Railway service
+variables, are represented as `SecretStr` inside settings, and are excluded from structured logs.
+Rotate a secret in Railway and redeploy the affected services; do not edit the IaC file with its
+value. Back up PostgreSQL before migration changes and test every upgrade and downgrade path in a
+non-production environment.
+
+After deployment, verify:
+
+```bash
+curl --fail https://YOUR_API_DOMAIN/health/live
+curl --fail https://YOUR_API_DOMAIN/health/ready
+curl --fail \
+  -H "Authorization: Bearer $MONITORING_API_KEY" \
+  https://YOUR_API_DOMAIN/metrics
+```
+
+`/metrics` contains aggregate counts and ratios only; it includes no user IDs, email addresses,
+profile text, job descriptions, prompts, or model responses. Use it with a Prometheus-compatible
+scraper. Railway service CPU/memory/restart metrics, structured application logs, PostgreSQL run
+history, and privacy-hardened LangSmith traces provide the remaining operational layers.
+
+## Railway cron dispatcher
+
+The Railway IaC dispatcher service uses this start command inside the production image:
+
+```bash
+job-notifier dispatch-due
 ```
 
 Configure Railway itself with a UTC polling cadence such as `*/5 * * * *`. That outer cron does not
@@ -338,6 +435,20 @@ application layer.
 Phase 3 can deduplicate against historical jobs supplied by a caller. Phase 5 now provides the
 canonical-job and observation repositories needed to load that history and retain every new
 discovery.
+
+To add a search provider, implement `JobSearchProvider`, translate its response only inside the
+adapter, add a bounded configuration group with credentials/timeouts/result limits, register it in
+`create_job_search_service`, and run the shared provider contract tests. Provider failures must map
+to typed outcomes; no provider response model should cross into graph or persistence code.
+
+## Notification provider extension
+
+To add email or another channel, implement `NotificationCoordinator.notify(...)` behind a provider
+adapter, configure its secret and explicit HTTP timeout centrally, and pass it into
+`create_search_run_executor`. Claim the existing durable notification intent before sending and
+write the provider message ID or typed failure afterward. Preserve the existing idempotency key and
+reuse `observability.boundaries.send_notification` so traces remain redacted. Add adapter contract,
+retry, timeout, duplicate-delivery, and failure-isolation tests before enabling the provider.
 
 ## Scoring boundary
 
@@ -413,8 +524,11 @@ make test              run all non-live tests
 make test-unit         run unit tests only
 make test-integration  run integration tests only
 make check             run all formatting, lint, type, and non-live test gates
+make dev               run the local API with reload
+make api               run the production-style API listener
 make graph             compile the reusable graph and print its Mermaid topology
 make db-upgrade        apply Alembic migrations
 make run               run the foundation smoke entry point
 make dispatch-due      claim and execute one finite due-schedule batch
+make docker-build      build the production container locally
 ```
