@@ -512,13 +512,13 @@ class JobRow(Base):
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
-    external_id: Mapped[str | None] = mapped_column(String(500))
+    external_id: Mapped[str | None] = mapped_column(Text)
     external_id_is_stable: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     source: Mapped[str] = mapped_column(String(100), nullable=False)
-    company_name: Mapped[str] = mapped_column(String(500), nullable=False)
-    title: Mapped[str] = mapped_column(String(500), nullable=False)
+    company_name: Mapped[str] = mapped_column(Text, nullable=False)
+    title: Mapped[str] = mapped_column(Text, nullable=False)
     country: Mapped[str | None] = mapped_column(String(2))
-    location: Mapped[str | None] = mapped_column(String(500))
+    location: Mapped[str | None] = mapped_column(Text)
     remote_type: Mapped[str | None] = mapped_column(String(32))
     eligibility_data: Mapped[dict[str, object]] = mapped_column(
         _JSON_DOCUMENT,
@@ -586,7 +586,7 @@ class JobObservationRow(Base):
     job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     observed_job_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
     provider: Mapped[str] = mapped_column(String(100), nullable=False)
-    external_id: Mapped[str | None] = mapped_column(String(500))
+    external_id: Mapped[str | None] = mapped_column(Text)
     observed_url: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     observed_job_data: Mapped[dict[str, object]] = mapped_column(_JSON_DOCUMENT, nullable=False)

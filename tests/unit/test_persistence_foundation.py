@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sqlalchemy import String, UniqueConstraint
+from sqlalchemy import String, Text, UniqueConstraint
 
 from job_notifier.config import DatabaseSettings
 from job_notifier.persistence.database import Database
@@ -92,6 +92,25 @@ def test_phase_five_metadata_contains_complete_business_history() -> None:
     assert {"rank_position", "selected", "profile_version", "prompt_version"}.issubset(
         evaluations.columns.keys()
     )
+
+
+@pytest.mark.parametrize(
+    ("table_name", "column_name"),
+    [
+        ("jobs", "external_id"),
+        ("jobs", "company_name"),
+        ("jobs", "title"),
+        ("jobs", "location"),
+        ("job_observations", "external_id"),
+    ],
+)
+def test_provider_controlled_job_fields_do_not_have_database_length_limits(
+    table_name: str,
+    column_name: str,
+) -> None:
+    column_type = Base.metadata.tables[table_name].columns[column_name].type
+
+    assert isinstance(column_type, Text)
 
 
 def test_phase_eight_metadata_contains_due_schedule_claim_state() -> None:
