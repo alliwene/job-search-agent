@@ -107,6 +107,10 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   LangGraph state is dropped at the client boundary, while non-live tests forcibly disable trace
   export. Website traces include the canonical URL without credentials, query parameters, or
   fragments and never include fetched page text.
+- Profile-extraction failures expose a privacy-safe category, origin, exception class, model,
+  retryability flag, and controlled detail in LangSmith. Raw provider messages and invalid model
+  output remain excluded. Structured-output failures return `502`, transient provider failures
+  return `503`, and unusable source content returns `422`.
 
 ## Phase 8 capabilities
 
@@ -551,6 +555,18 @@ curl --fail-with-body --silent --show-error \
 curl --fail-with-body --silent --show-error \
   --header "Authorization: Bearer ${ACCESS_TOKEN}" \
   "${API_BASE_URL}/me/jobs?days=30&limit=100" | jq
+```
+
+If the LLM returns content that cannot be parsed into the profile schema, the API returns an
+actionable response without returning the raw model output:
+
+```json
+{
+  "detail": "LLM response did not match the required website profile schema",
+  "error_code": "structured_output_invalid",
+  "error_origin": "llm_response_parsing",
+  "retryable": false
+}
 ```
 
 The website must be publicly reachable; localhost, private network addresses, and non-HTTP(S) URLs

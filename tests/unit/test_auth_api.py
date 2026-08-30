@@ -32,6 +32,7 @@ from job_notifier.exceptions import ConfigurationError
 from job_notifier.observability.operations import Readiness
 from job_notifier.persistence.orm import Base, CandidateProfileRow, CandidateProfileVersionRow
 from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
+from job_notifier.personalization.exceptions import ProfileExtractionError
 from job_notifier.personalization.models import PersonalizationRequest, PersonalizationResult
 from job_notifier.personalization.service import PersonalizationService
 from job_notifier.scheduling.models import DispatchBatchResult, RunDispatchResult, ScheduleCreate
@@ -137,6 +138,21 @@ async def _personalization_context(personalizer: _Personalizer) -> Any:
 @asynccontextmanager
 async def _misconfigured_personalization_context() -> Any:
     raise ConfigurationError("PROFILE_EXTRACTION_MODEL is required")
+    yield  # pragma: no cover
+
+
+@asynccontextmanager
+async def _invalid_structured_output_context() -> Any:
+    raise ProfileExtractionError(
+        "website profile extraction failed",
+        error_code="structured_output_invalid",
+        error_origin="llm_response_parsing",
+        detail="LLM response did not match the required website profile schema",
+        model_name="openai/gpt-5.4-nano",
+        retryable=False,
+        cause_type="ValueError",
+        http_status_code=502,
+    )
     yield  # pragma: no cover
 
 
@@ -503,6 +519,29 @@ async def test_profile_route_maps_runtime_configuration_error_to_service_unavail
 
     assert response.status_code == 503
     assert response.json() == {"detail": "service configuration unavailable"}
+
+
+@pytest.mark.asyncio
+async def test_profile_route_returns_safe_structured_output_failure() -> None:
+    context = await _api_context(raise_app_exceptions=False)
+    context.runtime.personalization_factory = _invalid_structured_output_context
+    token = _token(subject="auth0|profile-writer", permissions=("profile:write",))
+    try:
+        response = await context.client.post(
+            "/me/websites",
+            headers=_authorization(token),
+            json={"website_urls": ["https://portfolio.example.test"]},
+        )
+    finally:
+        await context.close()
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "LLM response did not match the required website profile schema",
+        "error_code": "structured_output_invalid",
+        "error_origin": "llm_response_parsing",
+        "retryable": False,
+    }
 
 
 @pytest.mark.asyncio

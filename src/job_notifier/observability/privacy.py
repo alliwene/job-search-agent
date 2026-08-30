@@ -1,7 +1,7 @@
 """Privacy-safe LangSmith input and output projections."""
 
 from collections.abc import Sequence
-from typing import Any
+from typing import Any, Protocol, cast
 from urllib.parse import urlsplit, urlunsplit
 
 from job_notifier.domain.models import (
@@ -13,6 +13,16 @@ from job_notifier.domain.models import (
 from job_notifier.domain.scoring import JobMatchScore
 
 _TRACE_SCHEMA_KEY = "trace_schema"
+
+
+class _ProfileExtractionFailure(Protocol):
+    error_code: str
+    error_origin: str
+    cause_type: str | None
+    detail: str
+    model_name: str | None
+    retryable: bool
+    provider_status_code: int | None
 
 
 def safe_trace_payload(schema: str, **values: object) -> dict[str, object]:
@@ -50,7 +60,10 @@ def safe_profile_extraction_output(output: object) -> dict[str, object]:
     """Summarize extracted facts without tracing their values."""
     if output is None:
         return {}
-    safe_error = _trace_payload_with_schema(output, "profile.extract.error.v1")
+    safe_error = _trace_payload_with_schemas(
+        output,
+        {"profile.extract.error.v1", "profile.extract.error.v2"},
+    )
     if safe_error is not None:
         return safe_error
     if not isinstance(output, ProfileFacts):
@@ -69,20 +82,28 @@ def safe_profile_extraction_output(output: object) -> dict[str, object]:
 def safe_profile_extraction_error(
     error: Exception,
 ) -> tuple[str, dict[str, object]]:
-    """Expose only controlled extraction failure categories and messages."""
+    """Expose classified extraction diagnostics without raw model output."""
     if type(error).__name__ == "ProfileExtractionError":
-        reason = str(error)
-        error_type = type(error).__name__
+        failure = cast(_ProfileExtractionFailure, error)
+        detail = failure.detail
+        values = _profile_extraction_trace_values(failure)
     else:
-        reason = "unexpected profile extraction failure"
-        error_type = "UnexpectedError"
+        detail = "Unexpected profile extraction failure"
+        values = {
+            "error_type": "UnexpectedError",
+            "error_code": "unexpected_profile_extraction_error",
+            "error_origin": "application",
+            "cause_type": type(error).__name__,
+            "detail": detail,
+            "model": None,
+            "retryable": False,
+        }
     return (
-        f"profile extraction failed: {reason}",
+        f"profile extraction failed: {detail}",
         safe_trace_payload(
-            "profile.extract.error.v1",
+            "profile.extract.error.v2",
             status="failed",
-            error_type=error_type,
-            reason=reason,
+            **values,
         ),
     )
 
@@ -248,7 +269,10 @@ def safe_website_ingestion_output(output: object) -> dict[str, object]:
     """Describe the source result used to correlate fetch and extraction children."""
     if output is None:
         return {}
-    safe_error = _trace_payload_with_schema(output, "website.ingest.error.v1")
+    safe_error = _trace_payload_with_schemas(
+        output,
+        {"website.ingest.error.v1", "website.ingest.error.v2"},
+    )
     if safe_error is not None:
         return safe_error
     if not isinstance(output, tuple) or len(output) != 2:
@@ -264,9 +288,18 @@ def safe_website_ingestion_output(output: object) -> dict[str, object]:
 
 def safe_website_ingestion_error(error: Exception) -> tuple[str, dict[str, object]]:
     """Expose only controlled personalization error types and messages."""
+    if type(error).__name__ == "ProfileExtractionError":
+        failure = cast(_ProfileExtractionFailure, error)
+        return (
+            f"website ingestion failed: {failure.detail}",
+            safe_trace_payload(
+                "website.ingest.error.v2",
+                status="failed",
+                **_profile_extraction_trace_values(failure),
+            ),
+        )
     if type(error).__name__ in {
         "PersonalizationError",
-        "ProfileExtractionError",
         "ProfileMergeError",
         "WebsiteFetchError",
     }:
@@ -353,6 +386,32 @@ def _trace_payload_with_schema(
     if not isinstance(value, dict) or value.get(_TRACE_SCHEMA_KEY) != schema:
         return None
     return {key: item for key, item in value.items() if isinstance(key, str)}
+
+
+def _trace_payload_with_schemas(
+    value: object,
+    schemas: set[str],
+) -> dict[str, object] | None:
+    if not isinstance(value, dict) or value.get(_TRACE_SCHEMA_KEY) not in schemas:
+        return None
+    return {key: item for key, item in value.items() if isinstance(key, str)}
+
+
+def _profile_extraction_trace_values(
+    error: _ProfileExtractionFailure,
+) -> dict[str, object]:
+    values: dict[str, object] = {
+        "error_type": type(error).__name__,
+        "error_code": error.error_code,
+        "error_origin": error.error_origin,
+        "cause_type": error.cause_type,
+        "detail": error.detail,
+        "model": error.model_name,
+        "retryable": error.retryable,
+    }
+    if error.provider_status_code is not None:
+        values["provider_status_code"] = error.provider_status_code
+    return values
 
 
 def _sequence(value: object, item_type: type[SearchQuery]) -> tuple[SearchQuery, ...]:

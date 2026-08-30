@@ -12,7 +12,7 @@ from job_notifier.api.runtime import ApiRuntime, create_api_runtime
 from job_notifier.auth.exceptions import AuthenticationError, AuthorizationError
 from job_notifier.config import Settings, get_settings
 from job_notifier.exceptions import ConfigurationError, EntityNotFoundError
-from job_notifier.personalization.exceptions import PersonalizationError
+from job_notifier.personalization.exceptions import PersonalizationError, ProfileExtractionError
 
 logger = logging.getLogger(__name__)
 
@@ -96,6 +96,31 @@ def create_app(
     ) -> JSONResponse:
         del request, error
         return JSONResponse(status_code=422, content={"detail": "profile update failed"})
+
+    @application.exception_handler(ProfileExtractionError)
+    async def profile_extraction_error(
+        request: Request,
+        error: ProfileExtractionError,
+    ) -> JSONResponse:
+        logger.warning(
+            "profile_extraction_error: code=%s origin=%s retryable=%s",
+            error.error_code,
+            error.error_origin,
+            error.retryable,
+            extra={
+                "operation": "http_request",
+                "status": "failed",
+                "path": request.url.path,
+                "error_code": error.error_code,
+                "error_origin": error.error_origin,
+                "retryable": error.retryable,
+                "model": error.model_name,
+            },
+        )
+        return JSONResponse(
+            status_code=error.http_status_code,
+            content=error.public_payload(),
+        )
 
     return application
 

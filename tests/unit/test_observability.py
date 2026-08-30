@@ -10,6 +10,7 @@ import pytest
 from langchain_core.runnables import RunnableConfig
 from langsmith import Client, tracing_context
 from langsmith.run_helpers import is_traceable_function
+from openai import AsyncOpenAI
 from openai.types.responses.response_usage import (
     InputTokensDetails,
     OutputTokensDetails,
@@ -35,6 +36,7 @@ from job_notifier.observability.privacy import (
     safe_query_generation_inputs,
     safe_query_generation_output,
     safe_website_fetch_inputs,
+    safe_website_ingestion_error,
 )
 from job_notifier.observability.tracing import (
     JobSearchGraphRunner,
@@ -50,7 +52,7 @@ from job_notifier.observability.usage import (
     record_llm_call_started,
     record_openai_usage,
 )
-from job_notifier.personalization.exceptions import WebsiteFetchError
+from job_notifier.personalization.exceptions import ProfileExtractionError, WebsiteFetchError
 from job_notifier.personalization.profile_extractor import OpenAIProfileExtractor
 from job_notifier.personalization.service import PersonalizationService
 from job_notifier.personalization.website_parser import WebsiteParser
@@ -121,6 +123,17 @@ class _LangSmithClientRecorder:
 
     def update_run(self, **values: Any) -> None:
         self.updated.append(values)
+
+
+class _InvalidStructuredResponses:
+    async def parse(self, **values: Any) -> None:
+        del values
+        raise ValueError("raw invalid model output must not be traced")
+
+
+class _InvalidStructuredClient:
+    def __init__(self) -> None:
+        self.responses = _InvalidStructuredResponses()
 
 
 def _context(*, trace_id: UUID | None = None) -> RunContext:
@@ -398,6 +411,68 @@ async def test_failed_website_trace_identifies_safe_url_and_reason() -> None:
         "reason": "website returned HTTP 404",
     }
     assert client.updated[0]["error"] == "website.fetch failed: website returned HTTP 404"
+
+
+@pytest.mark.asyncio
+async def test_failed_profile_extraction_trace_reports_safe_llm_error_shape() -> None:
+    extractor = OpenAIProfileExtractor(
+        client=cast(AsyncOpenAI, _InvalidStructuredClient()),
+        model_name="openai/gpt-5.4-nano",
+    )
+    client = _LangSmithClientRecorder()
+
+    with (
+        tracing_context(
+            enabled=True,
+            client=cast(Client, client),
+            project_name="job-notifier-test",
+        ),
+        pytest.raises(ProfileExtractionError),
+    ):
+        await extractor.extract_website("Applied AI Engineer")
+
+    assert client.updated[0]["outputs"] == {
+        "trace_schema": "profile.extract.error.v2",
+        "status": "failed",
+        "error_type": "ProfileExtractionError",
+        "error_code": "structured_output_invalid",
+        "error_origin": "llm_response_parsing",
+        "cause_type": "ValueError",
+        "detail": "LLM response did not match the required website profile schema",
+        "model": "openai/gpt-5.4-nano",
+        "retryable": False,
+    }
+    assert "raw invalid model output" not in json.dumps(client.updated[0], default=str)
+
+
+def test_website_ingestion_trace_preserves_profile_extraction_error_shape() -> None:
+    error = ProfileExtractionError(
+        "website profile extraction failed",
+        error_code="structured_output_invalid",
+        error_origin="llm_response_parsing",
+        detail="LLM response did not match the required website profile schema",
+        model_name="openai/gpt-5.4-nano",
+        retryable=False,
+        cause_type="ValueError",
+        http_status_code=502,
+    )
+
+    message, output = safe_website_ingestion_error(error)
+
+    assert message == (
+        "website ingestion failed: LLM response did not match the required website profile schema"
+    )
+    assert output == {
+        "trace_schema": "website.ingest.error.v2",
+        "status": "failed",
+        "error_type": "ProfileExtractionError",
+        "error_code": "structured_output_invalid",
+        "error_origin": "llm_response_parsing",
+        "cause_type": "ValueError",
+        "detail": "LLM response did not match the required website profile schema",
+        "model": "openai/gpt-5.4-nano",
+        "retryable": False,
+    }
 
 
 def test_openai_usage_is_attached_without_prompt_or_response_content(

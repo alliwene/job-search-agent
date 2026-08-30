@@ -1518,6 +1518,22 @@ search_run_id
 
 If prompt tracing includes personal data, configure LangSmith privacy/redaction settings appropriately.
 
+Profile-extraction failures must use a privacy-safe structured trace shape containing:
+
+```text
+error_code
+error_origin
+cause_type
+detail
+model
+retryable
+provider_status_code when available
+```
+
+The controlled detail must identify provider, parsing, response-validation, or source-validation
+failures without exporting raw provider messages, model output, prompts, CV text, or website text.
+Use a new trace-schema version when replacing the error payload shape.
+
 ---
 
 # 38. Structured Application Logging
@@ -2232,6 +2248,12 @@ PATCH  /admin/users/{id}
 ```
 
 Use Pydantic request/response schemas.
+
+Profile-extraction HTTP failures must return `detail`, `error_code`, `error_origin`, and
+`retryable`. Map invalid structured LLM output and non-retryable upstream failures to `502`,
+transient provider connection/timeout/rate-limit failures to `503`, and empty or professionally
+unusable source content to `422`. Do not return the model name, SDK exception message, provider
+response body, or raw model output through the management API.
 
 Do not expose ORM models directly.
 
