@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 8.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 9.
 
 ## Phase 1 capabilities
 
@@ -111,7 +111,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Multiple independent schedules per user are persisted with their original five-field cron
   expression and IANA timezone; `next_run_at` is calculated in UTC with DST-aware local-time rules.
 - Owner-scoped create, list, read, update, enable/disable, and delete operations share a
-  `ScheduleService` that will also back the authenticated Phase 9 API.
+  `ScheduleService` that also backs the authenticated Phase 9 API.
 - The due dispatcher claims only enabled schedules belonging to active users using short
   transactions, `FOR UPDATE SKIP LOCKED`, and expiring claim leases.
 - A scheduled occurrence derives a stable `search_run_id` from its schedule and due time. A worker
@@ -123,6 +123,25 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   Individual failures are isolated and released for retry without blocking other users.
 - Trusted CLI commands provide deployment-time schedule bootstrapping, manual `run-now`, and the
   finite `dispatch-due` process intended for Railway Cron.
+
+## Phase 9 capabilities
+
+- A FastAPI management surface exposes `/me` profile, preference, schedule, manual-run, job-history,
+  and run-history operations without accepting a client-supplied user ID.
+- Auth0 API access tokens are verified for the configured RS256 algorithm, issuer, audience,
+  expiration, not-before time, and signing key. A bounded JWKS cache refreshes when Auth0 rotates to
+  an unknown key ID.
+- Validated `(issuer, subject)` identities map to internal user UUIDs in the append-safe
+  `user_identities` table. Email addresses are not identity keys, and raw JWTs never pass beyond the
+  authentication dependency.
+- Action permissions and human/service principal types are enforced independently from mandatory
+  owner-scoped repository queries. Missing or invalid tokens return 401, missing permissions return
+  403, and cross-user resource lookups return a non-enumerating 404.
+- Invite-only Auth0 onboarding can create the local mapping on the first valid request or require an
+  administrator to pre-provision it. Local deactivation immediately blocks management access and
+  prevents future schedule claims.
+- `/internal/dispatch` accepts only a machine-to-machine token with `runs:dispatch`; human tokens are
+  denied. The Railway CLI worker remains the preferred path and still needs no Auth0 token.
 
 ## Local setup
 
@@ -187,10 +206,64 @@ an Alembic revision and checked into source control.
 Migration files use `YYYY-MM-DD_<12-character revision>_<snake_case_description>.py`; this is
 enforced for newly generated revisions by the Alembic `file_template` setting.
 
+## Auth0 and management API
+
+Create an Auth0 API/resource server using a stable identifier such as
+`https://api.job-notifier.example` and RS256 signing. Add these permissions:
+
+```text
+profile:read
+profile:write
+schedules:read
+schedules:write
+jobs:read
+runs:read
+runs:create
+users:admin
+runs:dispatch
+```
+
+For the human-facing application, use an Auth0 SPA with Authorization Code + PKCE, or a Regular Web
+Application when FastAPI will act as a confidential BFF. Configure exact localhost callback, logout,
+and web-origin URLs in Auth0; the API identifier is the access-token audience and need not be a
+browsable URL.
+
+Configure the API process:
+
+```dotenv
+AUTH_REQUIRED=true
+AUTH_PROVIDER=auth0
+AUTH0_ISSUER=https://YOUR_TENANT_REGION.auth0.com/
+AUTH0_AUDIENCE=https://api.job-notifier.example
+AUTH0_JWKS_URL=https://YOUR_TENANT_REGION.auth0.com/.well-known/jwks.json
+AUTH0_ALGORITHM=RS256
+AUTH_AUTO_PROVISION_USERS=true
+```
+
+For an initial private deployment, disable public signups in Auth0 and create approved users there.
+With `AUTH_AUTO_PROVISION_USERS=true`, only those Auth0-approved identities are mapped locally on
+their first valid API call. Set it to `false` after pre-provisioning identities when every local
+mapping must be explicitly approved. Production configuration rejects `AUTH_REQUIRED=false`.
+
+Apply migrations, then run the API:
+
+```bash
+make db-upgrade
+make api
+```
+
+Clients request an access token for `AUTH0_AUDIENCE` and send it as
+`Authorization: Bearer <access-token>`. An Auth0 ID token is not accepted. The OpenAPI document is at
+`http://localhost:8000/docs`; all business-management routes still require a valid access token.
+
+The optional `/internal/dispatch` route requires a distinct Auth0 Machine-to-Machine application
+whose client-credentials grant contains only `runs:dispatch`. Do not grant that permission to the
+human application. Railway cron should continue running `uv run job-notifier dispatch-due` directly.
+
 ## Schedule management and manual runs
 
-Before the authenticated management API arrives in Phase 9, bootstrap schedules only from a
-trusted shell using internal UUIDs already stored in PostgreSQL:
+The authenticated `/me/schedules` and `/me/search` routes are the normal management surface. Trusted
+deployment tooling can still bootstrap schedules using internal UUIDs already stored in PostgreSQL:
 
 ```bash
 uv run job-notifier schedule create \
@@ -215,8 +288,8 @@ The cron expression is evaluated in the named local timezone. The stored `next_r
 UTC instant and is recalculated when the timezone, cron expression, or enabled state changes.
 Schedules reject six/seven-field expressions and impossible strict dates.
 
-`run-now` is a trusted internal command. The public Phase 9 endpoint must resolve `user_id` from the
-validated authenticated principal rather than accepting it from a request body.
+`run-now` remains a trusted internal command. The public `/me/search` endpoint resolves `user_id`
+from the validated authenticated principal and never accepts it from a request body.
 
 ## Railway cron dispatcher
 

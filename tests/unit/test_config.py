@@ -4,6 +4,7 @@ import pytest
 from pydantic import ValidationError
 
 from job_notifier.config import (
+    AuthSettings,
     DatabaseSettings,
     Environment,
     LangSmithSettings,
@@ -105,3 +106,40 @@ def test_scheduler_claim_lease_must_outlast_bounded_run() -> None:
     assert settings.max_concurrency == 4
     with pytest.raises(ValidationError, match="claim lease"):
         SchedulingSettings(run_timeout_seconds=120, claim_lease_seconds=120)
+
+
+def test_auth_settings_fail_closed_for_incomplete_or_production_configuration() -> None:
+    with pytest.raises(ValidationError, match="AUTH0_ISSUER"):
+        AuthSettings(_env_file=None, required=True)
+
+    with pytest.raises(ValidationError, match="RS256"):
+        AuthSettings(_env_file=None, algorithm="HS256")
+
+    with pytest.raises(ValidationError, match="AUTH_REQUIRED"):
+        Settings(
+            _env_file=None,
+            environment=Environment.PRODUCTION,
+            auth=AuthSettings(_env_file=None, required=False),
+        )
+
+    configured = AuthSettings(
+        _env_file=None,
+        required=True,
+        issuer="https://tenant.example.test",
+        audience="https://api.example.test",
+        jwks_url="https://tenant.example.test/.well-known/jwks.json",
+    )
+    assert configured.issuer == "https://tenant.example.test/"
+
+    with pytest.raises(ValidationError, match="must use HTTPS"):
+        Settings(
+            _env_file=None,
+            environment=Environment.PRODUCTION,
+            auth=AuthSettings(
+                _env_file=None,
+                required=True,
+                issuer="http://tenant.example.test/",
+                audience="https://api.example.test",
+                jwks_url="http://tenant.example.test/.well-known/jwks.json",
+            ),
+        )

@@ -1,0 +1,434 @@
+"""Authenticated API identity, permission, ownership, and service-principal tests."""
+
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any, cast
+from uuid import UUID
+
+import httpx
+import jwt
+import pytest
+from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
+from jwt.algorithms import RSAAlgorithm
+from sqlalchemy import event
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+
+from job_notifier.api.app import create_app
+from job_notifier.api.management import ManagementService
+from job_notifier.api.runtime import ApiRuntime
+from job_notifier.auth.service import IdentityService
+from job_notifier.auth.verifier import Auth0AccessTokenVerifier, JwksKeyResolver
+from job_notifier.config import AuthSettings, Environment, Settings
+from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.persistence.orm import Base, CandidateProfileRow, CandidateProfileVersionRow
+from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
+from job_notifier.personalization.models import PersonalizationRequest, PersonalizationResult
+from job_notifier.personalization.service import PersonalizationService
+from job_notifier.scheduling.models import DispatchBatchResult, RunDispatchResult, ScheduleCreate
+from job_notifier.scheduling.service import ScheduleService
+
+_ISSUER = "https://tenant.example.test/"
+_AUDIENCE = "https://api.job-notifier.example"
+_JWKS_URL = f"{_ISSUER}.well-known/jwks.json"
+_KEY_PATH = Path(__file__).parents[1] / "fixtures" / "auth_test_private_key.pem"
+_NOW = datetime(2026, 8, 30, 7, 0, tzinfo=UTC)
+
+
+def _private_key() -> RSAPrivateKey:
+    key = serialization.load_pem_private_key(_KEY_PATH.read_bytes(), password=None)
+    assert isinstance(key, RSAPrivateKey)
+    return key
+
+
+def _jwk() -> dict[str, object]:
+    document = RSAAlgorithm.to_jwk(_private_key().public_key(), as_dict=True)
+    document.update({"kid": "api-key", "alg": "RS256", "use": "sig"})
+    return dict(document)
+
+
+def _token(
+    *,
+    subject: str,
+    permissions: tuple[str, ...] = (),
+    service: bool = False,
+) -> str:
+    now = datetime.now(UTC)
+    claims: dict[str, object] = {
+        "iss": _ISSUER,
+        "sub": subject,
+        "aud": _AUDIENCE,
+        "iat": now,
+        "exp": now + timedelta(minutes=5),
+        "permissions": list(permissions),
+    }
+    if service:
+        claims["gty"] = "client-credentials"
+    return jwt.encode(
+        claims,
+        _private_key(),
+        algorithm="RS256",
+        headers={"kid": "api-key"},
+    )
+
+
+class _ManualRunner:
+    def __init__(self) -> None:
+        self.user_ids: list[UUID] = []
+
+    async def run_now(self, *, user_id: UUID) -> RunDispatchResult:
+        self.user_ids.append(user_id)
+        return RunDispatchResult(search_run_id=UUID(int=700), state={"status": "success"})
+
+
+class _Dispatcher:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def dispatch_due(self) -> DispatchBatchResult:
+        self.calls += 1
+        return DispatchBatchResult(started_at=_NOW, completed_at=_NOW, outcomes=())
+
+
+class _Personalizer:
+    def __init__(self) -> None:
+        self.requests: list[PersonalizationRequest] = []
+
+    async def personalize(self, request: PersonalizationRequest) -> PersonalizationResult:
+        self.requests.append(request)
+        return PersonalizationResult(
+            profile=CandidateProfile(
+                profile_id=UUID(int=800),
+                user_id=request.user_id,
+                version=1,
+                skills=("Python",),
+            ),
+            search_preferences=SearchPreferences(),
+            processed_source_ids=(UUID(int=801),),
+            reused_source_ids=(),
+            profile_version_created=True,
+        )
+
+
+@asynccontextmanager
+async def _personalization_context(personalizer: _Personalizer) -> Any:
+    yield cast(PersonalizationService, personalizer)
+
+
+@dataclass(slots=True)
+class _ApiTestContext:
+    engine: AsyncEngine
+    session_factory: async_sessionmaker[AsyncSession]
+    client: httpx.AsyncClient
+    jwks_client: httpx.AsyncClient
+    schedules: ScheduleService
+    management: ManagementService
+    manual_runs: _ManualRunner
+    dispatcher: _Dispatcher
+    personalizer: _Personalizer
+    runtime: ApiRuntime
+
+    async def close(self) -> None:
+        await self.client.aclose()
+        await self.jwks_client.aclose()
+        await self.engine.dispose()
+
+
+async def _api_context(*, auto_provision: bool = True) -> _ApiTestContext:
+    engine = create_async_engine("sqlite+aiosqlite:///:memory:")
+
+    @event.listens_for(engine.sync_engine, "connect")
+    def enable_foreign_keys(dbapi_connection: Any, connection_record: Any) -> None:
+        del connection_record
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
+
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    settings = Settings(
+        _env_file=None,
+        environment=Environment.TEST,
+        auth=AuthSettings(
+            _env_file=None,
+            required=True,
+            issuer=_ISSUER,
+            audience=_AUDIENCE,
+            jwks_url=_JWKS_URL,
+            auto_provision_users=auto_provision,
+        ),
+    )
+    jwks_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(200, json={"keys": [_jwk()]}))
+    )
+    verifier = Auth0AccessTokenVerifier(
+        settings=settings.auth,
+        keys=JwksKeyResolver(
+            client=jwks_client,
+            jwks_url=_JWKS_URL,
+            algorithm="RS256",
+            ttl_seconds=300,
+            max_keys=5,
+        ),
+    )
+
+    def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
+        return SqlAlchemyUnitOfWork(session_factory)
+
+    management = ManagementService(unit_of_work_factory=unit_of_work_factory)
+    schedules = ScheduleService(
+        unit_of_work_factory=unit_of_work_factory,
+        clock=lambda: _NOW,
+    )
+    manual_runs = _ManualRunner()
+    dispatcher = _Dispatcher()
+    personalizer = _Personalizer()
+    runtime = ApiRuntime(
+        settings=settings,
+        verifier=verifier,
+        identities=IdentityService(
+            unit_of_work_factory=unit_of_work_factory,
+            provider="auth0",
+            auto_provision_users=auto_provision,
+            clock=lambda: _NOW,
+        ),
+        management=management,
+        schedules=schedules,
+        manual_runs=manual_runs,
+        dispatcher=dispatcher,
+        personalization_factory=lambda: _personalization_context(personalizer),
+    )
+    app = create_app(settings=settings, runtime=runtime)
+    client = httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app),
+        base_url="http://api.example.test",
+    )
+    return _ApiTestContext(
+        engine=engine,
+        session_factory=session_factory,
+        client=client,
+        jwks_client=jwks_client,
+        schedules=schedules,
+        management=management,
+        manual_runs=manual_runs,
+        dispatcher=dispatcher,
+        personalizer=personalizer,
+        runtime=runtime,
+    )
+
+
+def _authorization(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+@pytest.mark.asyncio
+async def test_me_fails_closed_and_maps_subject_to_one_internal_user() -> None:
+    context = await _api_context()
+    try:
+        missing = await context.client.get("/me")
+        token = _token(subject="auth0|one", permissions=("profile:read",))
+        first = await context.client.get("/me", headers=_authorization(token))
+        second = await context.client.get("/me", headers=_authorization(token))
+    finally:
+        await context.close()
+
+    assert missing.status_code == 401
+    assert missing.headers["www-authenticate"] == "Bearer"
+    assert first.status_code == 200
+    assert first.json()["user_id"] == second.json()["user_id"]
+    assert first.json()["permissions"] == ["profile:read"]
+
+
+@pytest.mark.asyncio
+async def test_uninvited_and_inactive_users_are_denied() -> None:
+    invite_only = await _api_context(auto_provision=False)
+    try:
+        denied = await invite_only.client.get(
+            "/me",
+            headers=_authorization(_token(subject="auth0|not-invited")),
+        )
+    finally:
+        await invite_only.close()
+    assert denied.status_code == 403
+
+    context = await _api_context()
+    token = _token(subject="auth0|inactive")
+    try:
+        initial = await context.client.get("/me", headers=_authorization(token))
+        user_id = UUID(initial.json()["user_id"])
+        await context.management.set_user_active(user_id=user_id, is_active=False)
+        inactive = await context.client.get("/me", headers=_authorization(token))
+    finally:
+        await context.close()
+    assert inactive.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_permissions_and_owner_scoping_deny_cross_user_schedule_updates() -> None:
+    context = await _api_context()
+    owner_token = _token(subject="auth0|owner", permissions=("schedules:write",))
+    other_token = _token(subject="auth0|other", permissions=("schedules:write",))
+    no_permission_token = _token(subject="auth0|reader")
+    try:
+        owner = await context.client.get("/me", headers=_authorization(owner_token))
+        owner_id = UUID(owner.json()["user_id"])
+        other = await context.client.get("/me", headers=_authorization(other_token))
+        assert other.status_code == 200
+        profile_id = UUID(int=90)
+        profile = CandidateProfile(
+            profile_id=profile_id,
+            user_id=owner_id,
+            version=1,
+            skills=("Python",),
+        )
+        async with context.session_factory() as session:
+            session.add(CandidateProfileRow(id=profile_id, user_id=owner_id, created_at=_NOW))
+            await session.flush()
+            session.add(
+                CandidateProfileVersionRow(
+                    profile_id=profile_id,
+                    version=1,
+                    user_id=owner_id,
+                    content_hash="a" * 64,
+                    profile_data=profile.model_dump(mode="json"),
+                    created_at=_NOW,
+                )
+            )
+            await session.commit()
+        schedule = await context.schedules.create(
+            user_id=owner_id,
+            values=ScheduleCreate(
+                profile_id=profile_id,
+                timezone="UTC",
+                local_cron_expression="0 9 * * 1",
+            ),
+        )
+
+        no_permission = await context.client.patch(
+            f"/me/schedules/{schedule.id}",
+            headers=_authorization(no_permission_token),
+            json={"enabled": False},
+        )
+        cross_user = await context.client.patch(
+            f"/me/schedules/{schedule.id}",
+            headers=_authorization(other_token),
+            json={"enabled": False},
+        )
+        unchanged = await context.schedules.get(user_id=owner_id, schedule_id=schedule.id)
+    finally:
+        await context.close()
+
+    assert no_permission.status_code == 403
+    assert cross_user.status_code == 404
+    assert unchanged.enabled is True
+
+
+@pytest.mark.asyncio
+async def test_admin_and_dispatch_endpoints_enforce_principal_type_and_permission() -> None:
+    context = await _api_context()
+    regular = _token(subject="auth0|regular")
+    admin = _token(subject="auth0|admin", permissions=("users:admin",))
+    human_dispatcher = _token(
+        subject="auth0|human-dispatcher",
+        permissions=("runs:dispatch",),
+    )
+    service_dispatcher = _token(
+        subject="dispatch-client@clients",
+        permissions=("runs:dispatch",),
+        service=True,
+    )
+    try:
+        forbidden_admin = await context.client.post(
+            "/admin/users",
+            headers=_authorization(regular),
+            json={"subject": "auth0|invited"},
+        )
+        created = await context.client.post(
+            "/admin/users",
+            headers=_authorization(admin),
+            json={"subject": "auth0|invited"},
+        )
+        human_denied = await context.client.post(
+            "/internal/dispatch",
+            headers=_authorization(human_dispatcher),
+        )
+        service_allowed = await context.client.post(
+            "/internal/dispatch",
+            headers=_authorization(service_dispatcher),
+        )
+    finally:
+        await context.close()
+
+    assert forbidden_admin.status_code == 403
+    assert created.status_code == 201
+    assert human_denied.status_code == 403
+    assert service_allowed.status_code == 200
+    assert service_allowed.json()["claimed_count"] == 0
+    assert context.dispatcher.calls == 1
+
+
+@pytest.mark.asyncio
+async def test_manual_run_uses_resolved_user_and_never_accepts_user_id_input() -> None:
+    context = await _api_context()
+    token = _token(subject="auth0|runner", permissions=("runs:create",))
+    try:
+        me = await context.client.get("/me", headers=_authorization(token))
+        rejected = await context.client.post(
+            "/me/search",
+            headers=_authorization(token),
+            json={"user_id": str(UUID(int=999))},
+        )
+        response = await context.client.post(
+            "/me/search",
+            headers=_authorization(token),
+        )
+    finally:
+        await context.close()
+
+    assert rejected.status_code == 422
+    assert response.status_code == 200
+    assert response.json() == {
+        "search_run_id": str(UUID(int=700)),
+        "status": "success",
+    }
+    assert context.manual_runs.user_ids == [UUID(me.json()["user_id"])]
+
+
+@pytest.mark.asyncio
+async def test_resume_and_website_routes_pass_only_resolved_owner_to_personalization() -> None:
+    context = await _api_context()
+    token = _token(subject="auth0|profile-writer", permissions=("profile:write",))
+    headers = _authorization(token)
+    try:
+        me = await context.client.get("/me", headers=headers)
+        resume = await context.client.post(
+            "/me/resume",
+            headers=headers,
+            files={"file": ("resume.txt", b"private resume text", "text/plain")},
+        )
+        websites = await context.client.post(
+            "/me/websites",
+            headers=headers,
+            json={"website_urls": ["https://portfolio.example.test"]},
+        )
+    finally:
+        await context.close()
+
+    assert resume.status_code == 200
+    assert websites.status_code == 200
+    assert "private resume text" not in resume.text
+    expected_user_id = UUID(me.json()["user_id"])
+    assert [request.user_id for request in context.personalizer.requests] == [
+        expected_user_id,
+        expected_user_id,
+    ]
+    assert context.personalizer.requests[0].resume is not None
+    assert context.personalizer.requests[1].website_urls == ("https://portfolio.example.test",)

@@ -62,7 +62,7 @@ async def create_schedule_command(
     user_id: UUID,
     values: ScheduleCreate,
 ) -> JobSearchSchedule:
-    """Create one schedule through the same application service used by the future API."""
+    """Create one schedule through the same application service used by the API."""
     database = Database(settings.database)
     try:
         return await create_schedule_service(database).create(user_id=user_id, values=values)

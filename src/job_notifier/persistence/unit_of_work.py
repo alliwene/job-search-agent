@@ -5,6 +5,10 @@ from typing import Protocol, Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from job_notifier.persistence.repositories.identities import (
+    SqlAlchemyUserIdentityRepository,
+    UserIdentityRepository,
+)
 from job_notifier.persistence.repositories.jobs import (
     JobEvaluationRepository,
     JobFilterResultRepository,
@@ -48,6 +52,7 @@ class UnitOfWork(Protocol):
     """Transaction contract consumed by application services."""
 
     users: UserRepository
+    user_identities: UserIdentityRepository
     profile_sources: ProfileSourceRepository
     profiles: CandidateProfileRepository
     search_preferences: SearchPreferencesRepository
@@ -95,6 +100,7 @@ class SqlAlchemyUnitOfWork:
         self._session: AsyncSession | None = None
         self._committed = False
         self.users: UserRepository
+        self.user_identities: UserIdentityRepository
         self.profile_sources: ProfileSourceRepository
         self.profiles: CandidateProfileRepository
         self.search_preferences: SearchPreferencesRepository
@@ -114,6 +120,7 @@ class SqlAlchemyUnitOfWork:
         self._session = self._session_factory()
         self._committed = False
         self.users = SqlAlchemyUserRepository(self._session)
+        self.user_identities = SqlAlchemyUserIdentityRepository(self._session)
         self.profile_sources = SqlAlchemyProfileSourceRepository(self._session)
         self.profiles = SqlAlchemyCandidateProfileRepository(self._session)
         self.search_preferences = SqlAlchemySearchPreferencesRepository(self._session)

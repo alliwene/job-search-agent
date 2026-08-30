@@ -111,6 +111,34 @@ def test_phase_eight_metadata_contains_due_schedule_claim_state() -> None:
     }
 
 
+def test_phase_nine_metadata_maps_external_subjects_without_email_identity() -> None:
+    identities = Base.metadata.tables["user_identities"]
+
+    assert {
+        "id",
+        "user_id",
+        "provider",
+        "issuer",
+        "subject",
+        "created_at",
+        "last_seen_at",
+    } == set(identities.columns.keys())
+    assert "email" not in identities.columns
+    external_subject = cast(
+        UniqueConstraint,
+        next(
+            constraint
+            for constraint in identities.constraints
+            if constraint.name == "uq_user_identities_external_subject"
+        ),
+    )
+    assert tuple(column.name for column in external_subject.columns) == (
+        "provider",
+        "issuer",
+        "subject",
+    )
+
+
 def test_migration_filename_contains_date_revision_and_slug() -> None:
     migration_files = tuple(sorted((_PROJECT_ROOT / "migrations" / "versions").glob("*.py")))
 

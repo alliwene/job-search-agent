@@ -28,6 +28,17 @@ def main(argv: Sequence[str] | None = None) -> None:
         return
     settings = get_settings()
     logger = configure_logging(settings)
+    if arguments.command == "api":
+        import uvicorn
+
+        uvicorn.run(
+            "job_notifier.api.app:create_app",
+            host=arguments.host,
+            port=arguments.port,
+            log_level=settings.log_level.lower(),
+            factory=True,
+        )
+        return
     if arguments.command == "dispatch-due":
         result = asyncio.run(dispatch_due_command(settings))
         logger.info(
@@ -105,6 +116,9 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="job-notifier")
     commands = parser.add_subparsers(dest="command")
     commands.add_parser("status", help="validate settings and report readiness")
+    api = commands.add_parser("api", help="serve the authenticated management API")
+    api.add_argument("--host", default="127.0.0.1")
+    api.add_argument("--port", type=int, default=8000)
     commands.add_parser("dispatch-due", help="claim and execute one finite due-schedule batch")
     run_now = commands.add_parser("run-now", help="run immediately for a trusted internal user")
     run_now.add_argument("--user-id", type=UUID, required=True)

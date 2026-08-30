@@ -48,6 +48,33 @@ class UserRow(Base):
     )
 
 
+class UserIdentityRow(Base):
+    """Append-safe external identity mapping; email is deliberately excluded."""
+
+    __tablename__ = "user_identities"
+    __table_args__ = (
+        UniqueConstraint(
+            "provider",
+            "issuer",
+            "subject",
+            name="uq_user_identities_external_subject",
+        ),
+        Index("ix_user_identities_user", "user_id", "provider"),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+    provider: Mapped[str] = mapped_column(String(32), nullable=False)
+    issuer: Mapped[str] = mapped_column(String(2_048), nullable=False)
+    subject: Mapped[str] = mapped_column(String(512), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 _JSON_DOCUMENT = JSON().with_variant(JSONB(), "postgresql")
 
 

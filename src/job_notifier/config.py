@@ -325,6 +325,95 @@ class SchedulingSettings(EnvironmentSettings):
         return self
 
 
+class AuthSettings(EnvironmentSettings):
+    """Fail-closed access-token verification and identity-provisioning policy."""
+
+    required: bool = Field(default=False, validation_alias="AUTH_REQUIRED")
+    provider: str = Field(default="auth0", min_length=1, validation_alias="AUTH_PROVIDER")
+    issuer: str = Field(default="", validation_alias="AUTH0_ISSUER")
+    audience: str = Field(default="", validation_alias="AUTH0_AUDIENCE")
+    jwks_url: str = Field(default="", validation_alias="AUTH0_JWKS_URL")
+    algorithm: str = Field(default="RS256", validation_alias="AUTH0_ALGORITHM")
+    auto_provision_users: bool = Field(
+        default=True,
+        validation_alias="AUTH_AUTO_PROVISION_USERS",
+    )
+    jwks_cache_ttl_seconds: float = Field(
+        default=300.0,
+        gt=0,
+        le=86_400,
+        validation_alias="AUTH_JWKS_CACHE_TTL_SECONDS",
+    )
+    jwks_max_keys: int = Field(
+        default=10,
+        ge=1,
+        le=100,
+        validation_alias="AUTH_JWKS_MAX_KEYS",
+    )
+    jwks_timeout_seconds: float = Field(
+        default=5.0,
+        gt=0,
+        le=30,
+        validation_alias="AUTH_JWKS_TIMEOUT_SECONDS",
+    )
+    jwks_max_response_bytes: int = Field(
+        default=1_000_000,
+        ge=1_000,
+        le=10_000_000,
+        validation_alias="AUTH_JWKS_MAX_RESPONSE_BYTES",
+    )
+    clock_skew_seconds: int = Field(
+        default=30,
+        ge=0,
+        le=300,
+        validation_alias="AUTH_CLOCK_SKEW_SECONDS",
+    )
+
+    @field_validator("issuer")
+    @classmethod
+    def normalize_issuer(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("AUTH0_ISSUER must be an absolute HTTP(S) URL")
+        return value.rstrip("/") + "/"
+
+    @field_validator("provider")
+    @classmethod
+    def normalize_provider(cls, value: str) -> str:
+        return value.strip().lower()
+
+    @field_validator("jwks_url")
+    @classmethod
+    def validate_jwks_url(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            return value
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("AUTH0_JWKS_URL must be an absolute HTTP(S) URL")
+        return value
+
+    @field_validator("audience")
+    @classmethod
+    def normalize_audience(cls, value: str) -> str:
+        return value.strip()
+
+    @model_validator(mode="after")
+    def validate_required_configuration(self) -> "AuthSettings":
+        if self.provider != "auth0":
+            raise ValueError("AUTH_PROVIDER must be auth0")
+        if self.algorithm != "RS256":
+            raise ValueError("AUTH0_ALGORITHM must be RS256")
+        if self.required and not all((self.issuer, self.audience, self.jwks_url)):
+            raise ValueError(
+                "AUTH0_ISSUER, AUTH0_AUDIENCE, and AUTH0_JWKS_URL are required when auth is enabled"
+            )
+        return self
+
+
 class PersonalizationSettings(EnvironmentSettings):
     """Privacy, size, and network limits for profile-source ingestion."""
 
@@ -397,6 +486,7 @@ class Settings(EnvironmentSettings):
     scoring: ScoringSettings = Field(default_factory=ScoringSettings)
     notifications: NotificationSettings = Field(default_factory=NotificationSettings)
     scheduling: SchedulingSettings = Field(default_factory=SchedulingSettings)
+    auth: AuthSettings = Field(default_factory=AuthSettings)
     personalization: PersonalizationSettings = Field(default_factory=PersonalizationSettings)
 
     @field_validator("log_level")
@@ -406,6 +496,17 @@ class Settings(EnvironmentSettings):
         if normalized not in {"DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"}:
             raise ValueError("LOG_LEVEL must be DEBUG, INFO, WARNING, ERROR, or CRITICAL")
         return normalized
+
+    @model_validator(mode="after")
+    def validate_production_authentication(self) -> "Settings":
+        if self.environment is Environment.PRODUCTION and not self.auth.required:
+            raise ValueError("AUTH_REQUIRED must be true for the production management API")
+        if self.environment is Environment.PRODUCTION and (
+            urlsplit(self.auth.issuer).scheme != "https"
+            or urlsplit(self.auth.jwks_url).scheme != "https"
+        ):
+            raise ValueError("production Auth0 issuer and JWKS URLs must use HTTPS")
+        return self
 
 
 @lru_cache(maxsize=1)

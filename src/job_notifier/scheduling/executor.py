@@ -31,7 +31,7 @@ class SearchRunExecutor(Protocol):
 
 
 class JobSearchRunExecutor:
-    """Production graph composition shared by the cron worker and future API."""
+    """Production graph composition shared by the cron worker and management API."""
 
     def __init__(
         self,

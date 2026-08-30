@@ -1,5 +1,9 @@
 """Repository contracts and current SQLAlchemy implementations."""
 
+from job_notifier.persistence.repositories.identities import (
+    SqlAlchemyUserIdentityRepository,
+    UserIdentityRepository,
+)
 from job_notifier.persistence.repositories.jobs import (
     JobEvaluationRepository,
     JobFilterResultRepository,
@@ -65,6 +69,8 @@ __all__ = [
     "SqlAlchemySearchProviderRunRepository",
     "SqlAlchemySearchQueryRepository",
     "SqlAlchemySearchRunRepository",
+    "SqlAlchemyUserIdentityRepository",
     "SqlAlchemyUserRepository",
+    "UserIdentityRepository",
     "UserRepository",
 ]
