@@ -6,6 +6,7 @@ from contextlib import asynccontextmanager
 import httpx
 
 from job_notifier.config import Settings
+from job_notifier.exceptions import ConfigurationError
 from job_notifier.llm.factory import create_openai_client
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -23,6 +24,11 @@ async def create_personalization_service(
 ) -> AsyncIterator[PersonalizationService]:
     """Own external clients and yield a production-wired personalization service."""
     personalization = settings.personalization
+    profile_extraction_model = settings.llm.profile_extraction_model.strip()
+    if not profile_extraction_model:
+        raise ConfigurationError(
+            "PROFILE_EXTRACTION_MODEL is required for website and resume ingestion"
+        )
     openai_client = create_openai_client(settings.llm)
     website_client = httpx.AsyncClient(
         follow_redirects=False,
@@ -50,7 +56,7 @@ async def create_personalization_service(
             ),
             extractor=OpenAIProfileExtractor(
                 client=openai_client,
-                model_name=settings.llm.profile_extraction_model,
+                model_name=profile_extraction_model,
                 temperature=settings.llm.temperature,
                 max_output_tokens=settings.llm.profile_extraction_max_output_tokens,
             ),

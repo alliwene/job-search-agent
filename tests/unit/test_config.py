@@ -83,6 +83,32 @@ def test_openai_client_factory_uses_configured_compatible_api_base() -> None:
     assert settings.profile_extraction_model == "auto"
 
 
+def test_production_settings_require_profile_extraction_model() -> None:
+    auth = AuthSettings(
+        _env_file=None,
+        required=True,
+        issuer="https://tenant.example.test",
+        audience="https://api.example.test",
+        jwks_url="https://tenant.example.test/.well-known/jwks.json",
+    )
+    llm = LLMSettings(
+        _env_file=None,
+        api_key="secret",
+        query_model="auto",
+        scoring_model="auto",
+        summarization_model="auto",
+        profile_extraction_model="",
+    )
+
+    with pytest.raises(ValidationError, match="PROFILE_EXTRACTION_MODEL"):
+        Settings(
+            _env_file=None,
+            environment=Environment.PRODUCTION,
+            auth=auth,
+            llm=llm,
+        )
+
+
 def test_llm_settings_reject_invalid_compatible_api_base() -> None:
     with pytest.raises(ValidationError, match="OPENAI_BASE_URL"):
         LLMSettings(_env_file=None, base_url="not-a-url")

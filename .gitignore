@@ -10,3 +10,4 @@ __pycache__/
 *.egg-info/
 .ty_cache/
 .railway/node_modules/
+scripts/

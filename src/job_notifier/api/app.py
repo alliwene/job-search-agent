@@ -1,5 +1,6 @@
 """FastAPI management application factory."""
 
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -10,8 +11,10 @@ from job_notifier.api.routes import router
 from job_notifier.api.runtime import ApiRuntime, create_api_runtime
 from job_notifier.auth.exceptions import AuthenticationError, AuthorizationError
 from job_notifier.config import Settings, get_settings
-from job_notifier.exceptions import EntityNotFoundError
+from job_notifier.exceptions import ConfigurationError, EntityNotFoundError
 from job_notifier.personalization.exceptions import PersonalizationError
+
+logger = logging.getLogger(__name__)
 
 
 def create_app(
@@ -66,6 +69,25 @@ def create_app(
     ) -> JSONResponse:
         del request, error
         return JSONResponse(status_code=404, content={"detail": "resource not found"})
+
+    @application.exception_handler(ConfigurationError)
+    async def configuration_error(
+        request: Request,
+        error: ConfigurationError,
+    ) -> JSONResponse:
+        logger.error(
+            "request_configuration_error: %s",
+            error,
+            extra={
+                "operation": "http_request",
+                "status": "unavailable",
+                "path": request.url.path,
+            },
+        )
+        return JSONResponse(
+            status_code=503,
+            content={"detail": "service configuration unavailable"},
+        )
 
     @application.exception_handler(PersonalizationError)
     async def personalization_error(

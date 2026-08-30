@@ -6,8 +6,12 @@ from typing import Any, cast
 import pytest
 from openai import AsyncOpenAI
 
+from job_notifier.config import Environment, LLMSettings, Settings
 from job_notifier.domain.models import ExtractedResumeProfile, ExtractedWebsiteProfile
+from job_notifier.exceptions import ConfigurationError
+from job_notifier.persistence.database import Database
 from job_notifier.personalization.exceptions import ProfileExtractionError
+from job_notifier.personalization.factory import create_personalization_service
 from job_notifier.personalization.profile_extractor import OpenAIProfileExtractor
 
 
@@ -82,3 +86,29 @@ async def test_provider_validation_errors_are_wrapped() -> None:
 
     with pytest.raises(ProfileExtractionError, match="failed"):
         await extractor.extract_resume("Profile text")
+
+
+@pytest.mark.asyncio
+async def test_personalization_factory_reports_missing_model_as_configuration_error() -> None:
+    settings = Settings(
+        _env_file=None,
+        environment=Environment.TEST,
+        llm=LLMSettings(
+            _env_file=None,
+            api_key="secret",
+            query_model="auto",
+            scoring_model="auto",
+            summarization_model="auto",
+            profile_extraction_model="",
+        ),
+    )
+    database = Database(settings.database)
+    try:
+        with pytest.raises(ConfigurationError, match="PROFILE_EXTRACTION_MODEL"):
+            async with create_personalization_service(
+                settings=settings,
+                database=database,
+            ):
+                pass
+    finally:
+        await database.dispose()

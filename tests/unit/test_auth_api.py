@@ -28,6 +28,7 @@ from job_notifier.auth.service import IdentityService
 from job_notifier.auth.verifier import Auth0AccessTokenVerifier, JwksKeyResolver
 from job_notifier.config import AuthSettings, Environment, MonitoringSettings, Settings
 from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.exceptions import ConfigurationError
 from job_notifier.observability.operations import Readiness
 from job_notifier.persistence.orm import Base, CandidateProfileRow, CandidateProfileVersionRow
 from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
@@ -133,6 +134,12 @@ async def _personalization_context(personalizer: _Personalizer) -> Any:
     yield cast(PersonalizationService, personalizer)
 
 
+@asynccontextmanager
+async def _misconfigured_personalization_context() -> Any:
+    raise ConfigurationError("PROFILE_EXTRACTION_MODEL is required")
+    yield  # pragma: no cover
+
+
 @dataclass(slots=True)
 class _ApiTestContext:
     engine: AsyncEngine
@@ -152,7 +159,11 @@ class _ApiTestContext:
         await self.engine.dispose()
 
 
-async def _api_context(*, auto_provision: bool = True) -> _ApiTestContext:
+async def _api_context(
+    *,
+    auto_provision: bool = True,
+    raise_app_exceptions: bool = True,
+) -> _ApiTestContext:
     engine = create_async_engine("sqlite+aiosqlite:///:memory:")
 
     @event.listens_for(engine.sync_engine, "connect")
@@ -219,7 +230,10 @@ async def _api_context(*, auto_provision: bool = True) -> _ApiTestContext:
     )
     app = create_app(settings=settings, runtime=runtime)
     client = httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=app),
+        transport=httpx.ASGITransport(
+            app=app,
+            raise_app_exceptions=raise_app_exceptions,
+        ),
         base_url="http://api.example.test",
     )
     return _ApiTestContext(
@@ -471,6 +485,24 @@ async def test_resume_and_website_routes_pass_only_resolved_owner_to_personaliza
     ]
     assert context.personalizer.requests[0].resume is not None
     assert context.personalizer.requests[1].website_urls == ("https://portfolio.example.test",)
+
+
+@pytest.mark.asyncio
+async def test_profile_route_maps_runtime_configuration_error_to_service_unavailable() -> None:
+    context = await _api_context(raise_app_exceptions=False)
+    context.runtime.personalization_factory = _misconfigured_personalization_context
+    token = _token(subject="auth0|profile-writer", permissions=("profile:write",))
+    try:
+        response = await context.client.post(
+            "/me/websites",
+            headers=_authorization(token),
+            json={"website_urls": ["https://portfolio.example.test"]},
+        )
+    finally:
+        await context.close()
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "service configuration unavailable"}
 
 
 @pytest.mark.asyncio

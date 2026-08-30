@@ -712,7 +712,7 @@ class Settings(EnvironmentSettings):
         return normalized
 
     @model_validator(mode="after")
-    def validate_production_authentication(self) -> "Settings":
+    def validate_production_configuration(self) -> "Settings":
         if self.environment is Environment.PRODUCTION and not self.auth.required:
             raise ValueError("AUTH_REQUIRED must be true for the production management API")
         if self.environment is Environment.PRODUCTION and (
@@ -726,6 +726,23 @@ class Settings(EnvironmentSettings):
             and urlsplit(self.notifications.base_url).scheme != "https"
         ):
             raise ValueError("production Resend API URLs must use HTTPS")
+        if self.environment is Environment.PRODUCTION:
+            required_llm_settings = {
+                "OPENAI_API_KEY": (
+                    self.llm.api_key.get_secret_value().strip()
+                    if self.llm.api_key is not None
+                    else ""
+                ),
+                "QUERY_MODEL": self.llm.query_model.strip(),
+                "SCORING_MODEL": self.llm.scoring_model.strip(),
+                "SUMMARIZATION_MODEL": self.llm.summarization_model.strip(),
+                "PROFILE_EXTRACTION_MODEL": self.llm.profile_extraction_model.strip(),
+            }
+            missing = [name for name, value in required_llm_settings.items() if not value]
+            if missing:
+                raise ValueError(
+                    f"{', '.join(missing)} must be configured for the production LLM workflow"
+                )
         return self
 
 
