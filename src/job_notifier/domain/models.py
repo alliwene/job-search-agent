@@ -1,5 +1,6 @@
 """Strongly typed, infrastructure-independent business models."""
 
+import re
 from datetime import date, datetime
 from typing import TypeVar
 from urllib.parse import urlsplit
@@ -19,6 +20,7 @@ from job_notifier.domain.enums import (
 from job_notifier.domain.scheduling import normalize_cron_expression
 
 _DomainModelT = TypeVar("_DomainModelT", bound="DomainModel")
+_EMAIL_DOMAIN_LABEL = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$")
 
 
 def _unique_text(values: tuple[str, ...]) -> tuple[str, ...]:
@@ -37,6 +39,33 @@ def _require_aware(value: datetime | None, field_name: str) -> datetime | None:
     if value is not None and (value.tzinfo is None or value.utcoffset() is None):
         raise ValueError(f"{field_name} must include a timezone")
     return value
+
+
+def _normalize_email_address(value: str | None) -> str | None:
+    """Validate a practical mailbox address without accepting display-name syntax."""
+    if value is None:
+        return None
+    address = value.strip()
+    if not address:
+        return None
+    if len(address) > 320 or any(character.isspace() for character in address):
+        raise ValueError("notification_email must be a valid email address")
+    if address.count("@") != 1:
+        raise ValueError("notification_email must be a valid email address")
+    local_part, domain = address.rsplit("@", 1)
+    labels = domain.rstrip(".").split(".")
+    if (
+        not local_part
+        or len(local_part) > 64
+        or local_part.startswith(".")
+        or local_part.endswith(".")
+        or ".." in local_part
+        or len(labels) < 2
+        or len(domain) > 255
+        or any(not _EMAIL_DOMAIN_LABEL.fullmatch(label) for label in labels)
+    ):
+        raise ValueError("notification_email must be a valid email address")
+    return f"{local_part}@{domain.rstrip('.').casefold()}"
 
 
 class DomainModel(BaseModel):
@@ -237,6 +266,7 @@ class SearchPreferences(DomainModel):
     minimum_match_score: int = Field(default=75, ge=0, le=100)
     max_queries_per_run: int = Field(default=8, ge=1, le=50)
     max_jobs_to_score_per_run: int = Field(default=30, ge=1, le=500)
+    notification_email: str | None = Field(default=None, max_length=320)
 
     @field_validator(
         "desired_titles",
@@ -258,6 +288,11 @@ class SearchPreferences(DomainModel):
     @classmethod
     def normalize_currency(cls, value: str | None) -> str | None:
         return value.upper() if value else value
+
+    @field_validator("notification_email")
+    @classmethod
+    def normalize_notification_email(cls, value: str | None) -> str | None:
+        return _normalize_email_address(value)
 
     @field_validator("excluded_countries")
     @classmethod

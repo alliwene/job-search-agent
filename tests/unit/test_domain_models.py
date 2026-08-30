@@ -45,6 +45,15 @@ def test_search_preferences_require_currency_for_salary() -> None:
     assert preferences.salary_currency == "USD"
 
 
+def test_search_preferences_validate_and_normalize_notification_email() -> None:
+    preferences = SearchPreferences(notification_email="Alli+jobs@Example.COM")
+
+    assert preferences.notification_email == "Alli+jobs@example.com"
+    assert SearchPreferences(notification_email="   ").notification_email is None
+    with pytest.raises(ValidationError, match="notification_email"):
+        SearchPreferences(notification_email="not-an-email")
+
+
 def test_job_posting_validates_url_salary_and_timezone() -> None:
     values = {
         "id": uuid4(),

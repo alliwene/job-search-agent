@@ -226,6 +226,7 @@ class SearchPreferencesRow(Base):
         ForeignKey("users.id"),
         nullable=False,
     )
+    notification_email: Mapped[str | None] = mapped_column(String(320))
     preferences_data: Mapped[dict[str, object]] = mapped_column(_JSON_DOCUMENT, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),

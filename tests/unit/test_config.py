@@ -9,6 +9,7 @@ from job_notifier.config import (
     Environment,
     LangSmithSettings,
     LLMSettings,
+    NotificationSettings,
     SchedulingSettings,
     ScoringSettings,
     SearchSettings,
@@ -122,6 +123,36 @@ def test_langsmith_settings_are_private_by_default_and_require_credentials() -> 
 
     with pytest.raises(ValidationError, match="absolute HTTP"):
         LangSmithSettings(_env_file=None, endpoint="not-a-url")
+
+
+def test_email_delivery_is_opt_in_and_requires_resend_credentials() -> None:
+    disabled = NotificationSettings(_env_file=None)
+
+    assert disabled.enabled is False
+    with pytest.raises(ValidationError, match="RESEND_API_KEY"):
+        NotificationSettings(
+            _env_file=None,
+            enabled=True,
+            api_key=None,
+            sender="Job Notifier <jobs@example.test>",
+        )
+    with pytest.raises(ValidationError, match="EMAIL_FROM"):
+        NotificationSettings(
+            _env_file=None,
+            enabled=True,
+            api_key="secret",
+            sender="",
+        )
+
+    configured = NotificationSettings(
+        _env_file=None,
+        enabled=True,
+        provider="RESEND",
+        api_key="secret",
+        sender="Job Notifier <jobs@example.test>",
+    )
+    assert configured.provider == "resend"
+    assert "secret" not in repr(configured)
 
 
 def test_scheduler_claim_lease_must_outlast_bounded_run() -> None:

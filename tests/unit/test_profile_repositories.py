@@ -66,6 +66,7 @@ async def test_candidate_profile_versions_and_preferences_round_trip() -> None:
         preferences = SearchPreferences(
             desired_titles=("Staff AI Engineer",),
             preferred_locations=("Remote",),
+            notification_email="alli@example.com",
         )
         async with session_factory() as session:
             profiles = SqlAlchemyCandidateProfileRepository(session)

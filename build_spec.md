@@ -41,7 +41,7 @@ Each user may be personalized from one or more of:
 - Excluded keywords.
 - Maximum job-posting age.
 - Minimum match score.
-- Notification destination.
+- Notification destination (`SearchPreferences.notification_email`).
 - One or more independent schedules.
 
 The application must search for jobs, normalize results, remove duplicates, deterministically filter bad matches, use an LLM to score nuanced job fit, persist the complete business history, rank results, and notify the user.
@@ -1285,6 +1285,17 @@ user_id
 
 Persist notification intent/status before and after provider execution.
 
+For the initial ranked digest, use exactly:
+
+```text
+email-digest-v1:{user_id}:{search_run_id}
+```
+
+The database is the delivery authority. Create or reuse the notification intent, atomically claim
+only a `pending` or `failed` intent as `sending`, and then call the provider. A concurrent worker
+that observes `sending` or `sent` must not call the provider. Also pass the stable key to providers
+that support their own idempotency header.
+
 Statuses:
 
 ```text
@@ -1313,7 +1324,8 @@ class NotificationProvider(Protocol):
 Initial implementation:
 
 ```text
-EmailNotificationProvider
+EmailNotificationCoordinator
+ResendEmailProvider
 ```
 
 Future providers can include:
@@ -1796,9 +1808,15 @@ SERPAPI_API_KEY=
 ADZUNA_APP_ID=
 ADZUNA_APP_KEY=
 
+EMAIL_ENABLED=false
 EMAIL_PROVIDER=resend
 RESEND_API_KEY=
-EMAIL_FROM=
+EMAIL_FROM=Job Notifier <jobs@notify.example.com>
+RESEND_BASE_URL=https://api.resend.com
+RESEND_TIMEOUT_SECONDS=10
+RESEND_MAX_RESPONSE_BYTES=1000000
+RESEND_RETRY_ATTEMPTS=3
+RESEND_RETRY_BACKOFF_SECONDS=0.5
 
 MAX_SEARCH_QUERIES=8
 MAX_JOBS_TO_SCORE=30
@@ -3341,6 +3359,35 @@ secret management
 deployment docs
 cost guards
 monitoring
+```
+
+## Phase 11 — Job Digest Email
+
+Build:
+
+```text
+validated per-user notification_email search preference
+dedicated search_preferences.notification_email column
+escaped ranked HTML digest with canonical job links
+Resend HTTP adapter with explicit timeout and bounded response size
+bounded retries for timeouts, transport failures, HTTP 429, and HTTP 5xx
+stable provider idempotency header
+persist-before-send notification coordinator
+atomic pending/failed -> sending claim
+sent provider message ID and typed failed delivery state
+automatic API, manual-run, and scheduled-worker composition
+Railway email configuration and setup documentation
+```
+
+Acceptance:
+
+```text
+PUT /me/preferences accepts and normalizes notification_email.
+A run with selected jobs and a configured destination sends one ranked digest through Resend.
+Retrying or concurrently dispatching the same search_run_id does not send a second digest.
+Provider failures are persisted, remain retryable, and finalize the graph as partial_success.
+A missing per-user destination performs no provider call and finalizes as partial_success.
+Email addresses, API keys, provider response bodies, and job descriptions are absent from logs and traces.
 ```
 
 ---

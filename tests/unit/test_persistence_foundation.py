@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import cast
 
 import pytest
-from sqlalchemy import UniqueConstraint
+from sqlalchemy import String, UniqueConstraint
 
 from job_notifier.config import DatabaseSettings
 from job_notifier.persistence.database import Database
@@ -155,6 +155,15 @@ def test_phase_ten_metadata_tracks_content_free_run_usage() -> None:
         "budget_exceeded",
         "created_at",
     } == set(usage.columns.keys())
+
+
+def test_phase_eleven_metadata_stores_notification_destination_outside_policy_json() -> None:
+    preferences = Base.metadata.tables["search_preferences"]
+    email_type = preferences.columns["notification_email"].type
+
+    assert isinstance(email_type, String)
+    assert email_type.length == 320
+    assert preferences.columns["notification_email"].nullable is True
 
 
 def test_migration_filename_contains_date_revision_and_slug() -> None:

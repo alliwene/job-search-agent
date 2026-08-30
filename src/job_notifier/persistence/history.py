@@ -3,6 +3,8 @@
 from collections.abc import Callable
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
+
 from job_notifier.domain.history import SearchHistory
 from job_notifier.domain.models import Notification, NotificationResult, SearchRun
 from job_notifier.exceptions import EntityNotFoundError
@@ -77,22 +79,33 @@ class SearchHistoryService:
 
     async def create_notification(self, notification: Notification) -> Notification:
         """Return the existing intent for the key or commit a new pending intent."""
-        async with self._unit_of_work_factory() as unit_of_work:
-            existing = await unit_of_work.notifications.get_by_idempotency_key(
-                user_id=notification.user_id,
-                idempotency_key=notification.idempotency_key,
-            )
-            if existing is not None:
-                return existing
-            run = await unit_of_work.search_runs.get(
-                user_id=notification.user_id,
-                run_id=notification.search_run_id,
-            )
-            if run is None:
-                raise EntityNotFoundError("notification search run does not exist")
-            await unit_of_work.notifications.add(notification)
-            await unit_of_work.commit()
-            return notification
+        try:
+            async with self._unit_of_work_factory() as unit_of_work:
+                existing = await unit_of_work.notifications.get_by_idempotency_key(
+                    user_id=notification.user_id,
+                    idempotency_key=notification.idempotency_key,
+                )
+                if existing is not None:
+                    return existing
+                run = await unit_of_work.search_runs.get(
+                    user_id=notification.user_id,
+                    run_id=notification.search_run_id,
+                )
+                if run is None:
+                    raise EntityNotFoundError("notification search run does not exist")
+                await unit_of_work.notifications.add(notification)
+                await unit_of_work.commit()
+                return notification
+        except IntegrityError:
+            # A concurrent worker can win the same idempotency key between the read and commit.
+            async with self._unit_of_work_factory() as unit_of_work:
+                existing = await unit_of_work.notifications.get_by_idempotency_key(
+                    user_id=notification.user_id,
+                    idempotency_key=notification.idempotency_key,
+                )
+            if existing is None:
+                raise
+            return existing
 
     async def update_notification(
         self,
@@ -111,4 +124,20 @@ class SearchHistoryService:
             if notification is None:
                 raise EntityNotFoundError("notification does not exist")
             await unit_of_work.commit()
+            return notification
+
+    async def claim_notification(
+        self,
+        *,
+        user_id: UUID,
+        notification_id: UUID,
+    ) -> Notification | None:
+        """Atomically claim a pending or failed notification for one provider call."""
+        async with self._unit_of_work_factory() as unit_of_work:
+            notification = await unit_of_work.notifications.claim_for_delivery(
+                user_id=user_id,
+                notification_id=notification_id,
+            )
+            if notification is not None:
+                await unit_of_work.commit()
             return notification

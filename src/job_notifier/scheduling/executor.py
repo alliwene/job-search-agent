@@ -9,6 +9,7 @@ from job_notifier.domain.enums import TriggerType
 from job_notifier.graph.context import NotificationCoordinator
 from job_notifier.graph.factory import create_run_context
 from job_notifier.graph.state import JobSearchState
+from job_notifier.notifications.factory import create_notification_coordinator
 from job_notifier.observability.tracing import (
     JobSearchGraphRunner,
     create_job_search_graph_runner,
@@ -123,11 +124,15 @@ def create_search_run_executor(
     notifications: NotificationCoordinator | None = None,
 ) -> JobSearchRunExecutor:
     """Compose a process-level executor for CLI or worker use."""
+    selected_notifications = notifications or create_notification_coordinator(
+        settings=settings,
+        database=database,
+    )
     return JobSearchRunExecutor(
         settings=settings,
         database=database,
         runner=create_job_search_graph_runner(settings),
-        notifications=notifications,
+        notifications=selected_notifications,
     )
 
 

@@ -224,9 +224,61 @@ class SearchSettings(EnvironmentSettings):
 class NotificationSettings(EnvironmentSettings):
     """Notification channel selection and credentials."""
 
+    enabled: bool = Field(default=False, validation_alias="EMAIL_ENABLED")
     provider: str = Field(default="resend", validation_alias="EMAIL_PROVIDER")
     api_key: SecretStr | None = Field(default=None, validation_alias="RESEND_API_KEY")
-    sender: str = Field(default="", validation_alias="EMAIL_FROM")
+    sender: str = Field(default="", max_length=500, validation_alias="EMAIL_FROM")
+    base_url: str = Field(
+        default="https://api.resend.com",
+        validation_alias="RESEND_BASE_URL",
+    )
+    timeout_seconds: float = Field(
+        default=10.0,
+        gt=0,
+        validation_alias="RESEND_TIMEOUT_SECONDS",
+    )
+    max_response_bytes: int = Field(
+        default=1_000_000,
+        ge=1,
+        validation_alias="RESEND_MAX_RESPONSE_BYTES",
+    )
+    retry_attempts: int = Field(
+        default=3,
+        ge=1,
+        le=5,
+        validation_alias="RESEND_RETRY_ATTEMPTS",
+    )
+    retry_backoff_seconds: float = Field(
+        default=0.5,
+        ge=0,
+        le=30,
+        validation_alias="RESEND_RETRY_BACKOFF_SECONDS",
+    )
+
+    @field_validator("provider")
+    @classmethod
+    def normalize_provider(cls, value: str) -> str:
+        return value.casefold()
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("RESEND_BASE_URL must be an absolute HTTP(S) URL")
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def validate_enabled_provider(self) -> "NotificationSettings":
+        if not self.enabled:
+            return self
+        if self.provider != "resend":
+            raise ValueError("EMAIL_PROVIDER must be resend when email delivery is enabled")
+        if self.api_key is None or not self.api_key.get_secret_value().strip():
+            raise ValueError("RESEND_API_KEY is required when email delivery is enabled")
+        if not self.sender.strip():
+            raise ValueError("EMAIL_FROM is required when email delivery is enabled")
+        return self
 
 
 class ScoringSettings(EnvironmentSettings):
@@ -595,6 +647,12 @@ class Settings(EnvironmentSettings):
             or urlsplit(self.auth.jwks_url).scheme != "https"
         ):
             raise ValueError("production Auth0 issuer and JWKS URLs must use HTTPS")
+        if (
+            self.environment is Environment.PRODUCTION
+            and self.notifications.enabled
+            and urlsplit(self.notifications.base_url).scheme != "https"
+        ):
+            raise ValueError("production Resend API URLs must use HTTPS")
         return self
 
 

@@ -140,7 +140,10 @@ class SqlAlchemySearchPreferencesRepository:
         )
         result = await self._session.execute(statement)
         row = result.scalar_one_or_none()
-        return SearchPreferences.model_validate(row.preferences_data) if row else None
+        if row is None:
+            return None
+        data = {**row.preferences_data, "notification_email": row.notification_email}
+        return SearchPreferences.model_validate(data)
 
     async def put(
         self,
@@ -155,14 +158,16 @@ class SqlAlchemySearchPreferencesRepository:
         )
         result = await self._session.execute(statement)
         row = result.scalar_one_or_none()
-        data = preferences.model_dump(mode="json")
+        data = preferences.model_dump(mode="json", exclude={"notification_email"})
         if row is None:
             self._session.add(
                 SearchPreferencesRow(
                     user_id=user_id,
                     profile_id=profile_id,
+                    notification_email=preferences.notification_email,
                     preferences_data=data,
                 )
             )
             return
+        row.notification_email = preferences.notification_email
         row.preferences_data = data

@@ -471,3 +471,49 @@ async def test_resume_and_website_routes_pass_only_resolved_owner_to_personaliza
     ]
     assert context.personalizer.requests[0].resume is not None
     assert context.personalizer.requests[1].website_urls == ("https://portfolio.example.test",)
+
+
+@pytest.mark.asyncio
+async def test_preferences_route_configures_a_validated_job_email_destination() -> None:
+    context = await _api_context()
+    token = _token(subject="auth0|email-preferences", permissions=("profile:write",))
+    headers = _authorization(token)
+    try:
+        me = await context.client.get("/me", headers=headers)
+        user_id = UUID(me.json()["user_id"])
+        profile = CandidateProfile(
+            profile_id=UUID(int=920),
+            user_id=user_id,
+            version=1,
+            current_titles=("Platform Engineer",),
+        )
+        async with context.session_factory() as session:
+            session.add(CandidateProfileRow(id=profile.profile_id, user_id=user_id))
+            await session.flush()
+            session.add(
+                CandidateProfileVersionRow(
+                    profile_id=profile.profile_id,
+                    version=profile.version,
+                    user_id=user_id,
+                    content_hash="a" * 64,
+                    profile_data=profile.model_dump(mode="json"),
+                )
+            )
+            await session.commit()
+
+        response = await context.client.put(
+            "/me/preferences",
+            headers=headers,
+            json={"notification_email": "Alli+jobs@Example.COM"},
+        )
+        invalid = await context.client.put(
+            "/me/preferences",
+            headers=headers,
+            json={"notification_email": "not-an-email"},
+        )
+    finally:
+        await context.close()
+
+    assert response.status_code == 200
+    assert response.json()["notification_email"] == "Alli+jobs@example.com"
+    assert invalid.status_code == 422

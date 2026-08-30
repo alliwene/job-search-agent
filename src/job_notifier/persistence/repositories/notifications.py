@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_notifier.domain.enums import NotificationStatus
@@ -40,6 +40,15 @@ class NotificationRepository(Protocol):
         result: NotificationResult,
     ) -> Notification | None:
         """Advance delivery state without creating another intent."""
+        ...
+
+    async def claim_for_delivery(
+        self,
+        *,
+        user_id: UUID,
+        notification_id: UUID,
+    ) -> Notification | None:
+        """Atomically move one pending or failed intent to sending."""
         ...
 
     async def list_for_run(
@@ -151,6 +160,33 @@ class SqlAlchemyNotificationRepository:
         row.error_message = result.error_message
         await self._session.flush()
         return _to_domain(row)
+
+    async def claim_for_delivery(
+        self,
+        *,
+        user_id: UUID,
+        notification_id: UUID,
+    ) -> Notification | None:
+        statement = (
+            update(NotificationRow)
+            .where(
+                NotificationRow.id == notification_id,
+                NotificationRow.user_id == user_id,
+                NotificationRow.status.in_(
+                    (NotificationStatus.PENDING.value, NotificationStatus.FAILED.value)
+                ),
+            )
+            .values(
+                status=NotificationStatus.SENDING.value,
+                provider_message_id=None,
+                error_code=None,
+                error_message=None,
+            )
+            .returning(NotificationRow)
+        )
+        result = await self._session.execute(statement)
+        row = result.scalar_one_or_none()
+        return _to_domain(row) if row else None
 
     async def list_for_run(
         self,

@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 10.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 11.
 
 ## Phase 1 capabilities
 
@@ -162,6 +162,22 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Railway Infrastructure as Code defines managed PostgreSQL, the API with a migration release step,
   and a finite dispatcher cron service. Secret values remain managed by Railway via `preserve()`.
 
+## Phase 11 capabilities
+
+- Each profile's search preferences can contain a validated `notification_email`; it is stored in a
+  dedicated column and is deliberately separate from the Auth0 identity mapping.
+- Selected jobs render as an escaped, ranked HTML digest with match scores, concise strengths and
+  gaps, compensation/location metadata when available, and canonical job links. Full job
+  descriptions are not sent.
+- A Resend HTTP adapter enforces explicit timeouts, bounded response reads, safe typed failures, and
+  bounded retries for transient transport, timeout, rate-limit, and server failures.
+- Every digest intent is committed before the provider call. An atomic database claim and the stable
+  Resend idempotency key `email-digest-v1:{user_id}:{search_run_id}` prevent duplicate delivery.
+- Sent provider IDs and failed outcomes are persisted. Missing destinations and delivery failures
+  are isolated as `partial_success` without losing the completed search results.
+- API manual runs and Railway scheduled runs automatically receive the same email coordinator when
+  `EMAIL_ENABLED=true`.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
@@ -201,6 +217,44 @@ the remaining search variables in `.env.example`.
 For semantic job scoring, the component weights in `.env.example` must total 100.
 `MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound model
 traffic and downstream notification volume.
+
+## Job digest email with Resend
+
+Verify a sending domain in Resend and create a sending-access API key. For local testing you may use
+Resend's permitted test sender; for real recipients, use an address on your verified domain. Then
+configure both the API and dispatcher processes:
+
+```dotenv
+EMAIL_ENABLED=true
+EMAIL_PROVIDER=resend
+RESEND_API_KEY=re_...
+EMAIL_FROM=Job Notifier <jobs@notify.your-domain.example>
+RESEND_BASE_URL=https://api.resend.com
+RESEND_TIMEOUT_SECONDS=10
+RESEND_MAX_RESPONSE_BYTES=1000000
+RESEND_RETRY_ATTEMPTS=3
+RESEND_RETRY_BACKOFF_SECONDS=0.5
+```
+
+Set the recipient through the authenticated preferences endpoint. This endpoint replaces the full
+preferences document, so include the user's existing search fields as well as the destination:
+
+```bash
+curl --request PUT https://YOUR_API_DOMAIN/me/preferences \
+  --header "Authorization: Bearer $ACCESS_TOKEN" \
+  --header "Content-Type: application/json" \
+  --data '{
+    "desired_titles": ["Platform Engineer"],
+    "preferred_locations": ["Remote"],
+    "minimum_match_score": 75,
+    "notification_email": "you@example.com"
+  }'
+```
+
+`notification_email` is optional so a user can disable delivery by setting it to `null`. A run with
+selected jobs but no destination completes as `partial_success`; no provider request is made. The
+sender belongs in `EMAIL_FROM`, while each recipient belongs in that user's preferences—do not use
+an Auth0 email claim as the delivery destination.
 
 LangSmith tracing is optional. Create a LangSmith API key, then enable it with:
 
@@ -357,7 +411,8 @@ Initial setup:
    `https://api.hcnsec.cn/v1`, plus `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY`,
    `AUTH0_ISSUER`, `AUTH0_AUDIENCE`, and `AUTH0_JWKS_URL`. Railway configures
    `OPENAI_BASE_URL=https://api.hcnsec.cn/v1` and every logical model role as `auto`. Set
-   `RESEND_API_KEY` and `EMAIL_FROM` when an email coordinator is composed.
+   `RESEND_API_KEY` and `EMAIL_FROM`. Railway enables the Resend coordinator for both services, and
+   deployment fails fast when either value is missing.
 4. Set current model prices in `LLM_INPUT_COST_USD_PER_MILLION_TOKENS` and
    `LLM_OUTPUT_COST_USD_PER_MILLION_TOKENS` on both services. Zero keeps token/call ceilings active
    but makes the monetary estimate zero, so production should use the actual prices for its models.
@@ -447,12 +502,13 @@ to typed outcomes; no provider response model should cross into graph or persist
 
 ## Notification provider extension
 
-To add email or another channel, implement `NotificationCoordinator.notify(...)` behind a provider
-adapter, configure its secret and explicit HTTP timeout centrally, and pass it into
-`create_search_run_executor`. Claim the existing durable notification intent before sending and
-write the provider message ID or typed failure afterward. Preserve the existing idempotency key and
-reuse `observability.boundaries.send_notification` so traces remain redacted. Add adapter contract,
-retry, timeout, duplicate-delivery, and failure-isolation tests before enabling the provider.
+The production `EmailNotificationCoordinator` now renders and persists digests while
+`ResendEmailProvider` owns Resend HTTP details. To add another channel, implement
+`NotificationProvider.send(...)`, add a coordinator or rendering policy where channel-specific
+content differs, and compose it centrally without changing the graph. Preserve persist-before-send,
+the atomic delivery claim, stable idempotency keys, explicit network bounds, typed failure state,
+and `observability.boundaries.send_notification` redaction. Add adapter contract, retry, timeout,
+duplicate-delivery, and failure-isolation tests before enabling a provider.
 
 ## Scoring boundary
 
@@ -477,10 +533,10 @@ append-only.
 `job_notifier.graph.factory.create_run_context(...)`; scheduled and manual execution use the same
 graph and differ only in their runtime identifiers and trigger type.
 
-The production context factory owns the query, search, and scoring clients for one invocation. A
-notification coordinator is optional at composition time; when selected jobs exist without one,
-the run finalizes as `partial_success` instead of pretending delivery occurred. Phase 6 keeps that
-boundary channel-neutral so a later email adapter does not require a graph redesign.
+The production context factory owns the query, search, and scoring clients for one invocation. The
+executor composes the Phase 11 email coordinator when `EMAIL_ENABLED=true`; when selected jobs exist
+without an enabled coordinator or per-user destination, the run finalizes as `partial_success`
+instead of pretending delivery occurred. The graph boundary remains channel-neutral.
 
 To validate the graph topology locally and print its Mermaid representation:
 
