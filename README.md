@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 12.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 13.
 
 ## Phase 1 capabilities
 
@@ -30,7 +30,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 ## Phase 3 capabilities
 
 - Provider-neutral `JobSearchProvider` protocol and a deterministic registry with enabled, priority,
-  timeout, per-call result, country, and minimum-interval policies.
+  timeout, per-call result, fallback geography, and minimum-interval policies.
 - Working Adzuna search adapter with explicit HTTP deadlines, validated response schemas, bounded
   output, and typed timeout/request/response failures.
 - `JobSearchService` orchestration that searches enabled providers concurrently and isolates
@@ -193,6 +193,18 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   incompatibilities before semantic scoring. Missing evidence remains unknown rather than being
   treated as rejection evidence.
 
+## Phase 13 capabilities
+
+- Each search run resolves SerpApi and Himalayas geography from the loaded user's explicit search
+  preferences instead of applying one deployment-wide country to every user.
+- SerpApi uses `preferred_countries` plus `preferred_locations`, falling back to
+  `residence_country`; Himalayas uses `remote_work_countries`, falling back to
+  `residence_country`.
+- Multiple countries are distributed deterministically across the already-bounded generated query
+  set, so geographic personalization does not multiply SerpApi calls or bypass per-run cost limits.
+- `SERPAPI_COUNTRY`, `SERPAPI_LOCATION`, and `HIMALAYAS_COUNTRY` remain deployment fallbacks for
+  profiles that do not contain geographic preferences.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
@@ -217,7 +229,8 @@ configured as `auto`. The selected upstream must support the Responses API and S
 The adapters disable provider-side response storage for these requests. Override `OPENAI_BASE_URL`
 and the logical model variables to use a different compatible provider.
 
-For Nigerian local jobs, create a SerpApi account and enable its Google Jobs adapter:
+For Nigerian local jobs, create a SerpApi account and enable its Google Jobs adapter. The country
+and location below are fallbacks for users who have not configured geography:
 
 ```dotenv
 SERPAPI_ENABLED=true
@@ -234,7 +247,7 @@ frequency. Each successful API call consumes one search regardless of the number
 the adapter intentionally fetches only the first ten-result Google Jobs page.
 
 For remote roles, Himalayas exposes a free public API with structured country restrictions and no
-API key. Enable it with:
+API key. Enable it with the following fallback country:
 
 ```dotenv
 HIMALAYAS_ENABLED=true
@@ -284,6 +297,13 @@ Use `location_policy="require"` only when jobs outside `preferred_countries` mus
 Definite incompatibilities—such as a remote listing restricted to countries that exclude Nigeria,
 or explicit no-sponsorship language when sponsorship is required—are rejected before LLM scoring.
 Unknown eligibility remains eligible for semantic scoring instead of being guessed.
+
+At run time, SerpApi targets `preferred_countries` and non-generic `preferred_locations`, while
+Himalayas targets `remote_work_countries`. Both fall back to `residence_country`, then to their
+environment defaults. When several countries are supplied, the user's ordering is preserved and
+targets are distributed across generated queries. If `preferred_locations` and
+`preferred_countries` have the same length, entries are treated as positionally paired; for example,
+`["Lagos, Nigeria", "London, United Kingdom"]` pairs with `["NG", "GB"]`.
 
 For semantic job scoring, the component weights in `.env.example` must total 100.
 `MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound model
@@ -398,6 +418,139 @@ For an initial private deployment, disable public signups in Auth0 and create ap
 With `AUTH_AUTO_PROVISION_USERS=true`, only those Auth0-approved identities are mapped locally on
 their first valid API call. Set it to `false` after pre-provisioning identities when every local
 mapping must be explicitly approved. Production configuration rejects `AUTH_REQUIRED=false`.
+
+### Terminal onboarding against the deployed API
+
+For terminal-only administration, create an Auth0 **Native** application, enable its **Device Code**
+grant, enable the database connection used by the approved user, and authorize the application for
+the Job Notifier API. On that API, enable RBAC and **Add Permissions in the Access Token**. Assign the
+user a role containing only these ordinary user permissions:
+
+```text
+profile:read profile:write schedules:read schedules:write jobs:read runs:read runs:create
+```
+
+Create the approved database user under **User Management > Users**. Do not give this role
+`users:admin` or `runs:dispatch`. Then obtain a human access token through the Device Authorization
+Flow. These commands require `curl` and `jq`; `open` is the macOS command for opening the browser:
+
+```bash
+export API_BASE_URL='https://job-notifier-api-production.up.railway.app'
+export AUTH0_DOMAIN='YOUR_TENANT_REGION.auth0.com'
+export AUTH0_CLIENT_ID='YOUR_NATIVE_APPLICATION_CLIENT_ID'
+export AUTH0_AUDIENCE='https://job-notifier-api-production.up.railway.app/'
+export AUTH0_SCOPES='openid profile email profile:read profile:write schedules:read schedules:write jobs:read runs:read runs:create'
+
+DEVICE_RESPONSE="$(curl --fail-with-body --silent --show-error \
+  --request POST "https://${AUTH0_DOMAIN}/oauth/device/code" \
+  --header 'Content-Type: application/x-www-form-urlencoded' \
+  --data-urlencode "client_id=${AUTH0_CLIENT_ID}" \
+  --data-urlencode "audience=${AUTH0_AUDIENCE}" \
+  --data-urlencode "scope=${AUTH0_SCOPES}")"
+
+export AUTH0_DEVICE_CODE="$(printf '%s' "$DEVICE_RESPONSE" | jq -r '.device_code')"
+export AUTH0_DEVICE_INTERVAL="$(printf '%s' "$DEVICE_RESPONSE" | jq -r '.interval // 5')"
+export AUTH0_VERIFICATION_URL="$(printf '%s' "$DEVICE_RESPONSE" | jq -r '.verification_uri_complete // .verification_uri')"
+printf 'Complete Auth0 login at: %s\n' "$AUTH0_VERIFICATION_URL"
+open "$AUTH0_VERIFICATION_URL"
+
+auth0_device_token() {
+  while true; do
+    TOKEN_RESPONSE="$(curl --silent --show-error \
+      --request POST "https://${AUTH0_DOMAIN}/oauth/token" \
+      --header 'Content-Type: application/x-www-form-urlencoded' \
+      --data-urlencode "client_id=${AUTH0_CLIENT_ID}" \
+      --data-urlencode "device_code=${AUTH0_DEVICE_CODE}" \
+      --data-urlencode 'grant_type=urn:ietf:params:oauth:grant-type:device_code')"
+    if printf '%s' "$TOKEN_RESPONSE" | jq -e '.access_token' >/dev/null; then
+      export ACCESS_TOKEN="$(printf '%s' "$TOKEN_RESPONSE" | jq -r '.access_token')"
+      printf 'Access token acquired.\n'
+      return 0
+    fi
+    TOKEN_ERROR="$(printf '%s' "$TOKEN_RESPONSE" | jq -r '.error // "unknown_error"')"
+    if [ "$TOKEN_ERROR" = 'slow_down' ]; then
+      AUTH0_DEVICE_INTERVAL=$((AUTH0_DEVICE_INTERVAL + 5))
+    elif [ "$TOKEN_ERROR" != 'authorization_pending' ]; then
+      printf 'Auth0 token request failed: %s\n' "$TOKEN_RESPONSE" >&2
+      return 1
+    fi
+    sleep "$AUTH0_DEVICE_INTERVAL"
+  done
+}
+
+auth0_device_token
+unset -f auth0_device_token
+```
+
+The API has `AUTH_AUTO_PROVISION_USERS=true` in the Railway configuration, so the first authenticated
+`/me` request creates the internal user mapping. Ingest the public website, replace the example
+preferences and recipient, then start the same workflow used by scheduled runs:
+
+```bash
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  "${API_BASE_URL}/me" | jq
+
+WEBSITE_RESPONSE="$(curl --fail-with-body --silent --show-error \
+  --request POST "${API_BASE_URL}/me/websites" \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data '{"website_urls":["https://uthmanallison.com/"]}')"
+printf '%s' "$WEBSITE_RESPONSE" | jq
+export PROFILE_ID="$(printf '%s' "$WEBSITE_RESPONSE" | jq -r '.profile.profile_id')"
+
+curl --fail-with-body --silent --show-error \
+  --request PUT "${API_BASE_URL}/me/preferences" \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data '{
+    "desired_titles": ["Platform Engineer", "Backend Engineer"],
+    "desired_seniority": ["senior"],
+    "preferred_locations": ["Lagos, Nigeria", "Remote"],
+    "residence_country": "NG",
+    "preferred_countries": ["NG"],
+    "work_authorization_countries": ["NG"],
+    "remote_work_countries": ["NG"],
+    "requires_visa_sponsorship": false,
+    "willing_to_relocate": false,
+    "location_policy": "prefer",
+    "remote_preferences": ["remote", "hybrid"],
+    "preferred_skills": ["Python", "FastAPI", "PostgreSQL"],
+    "employment_types": ["full_time"],
+    "max_job_age_days": 7,
+    "minimum_match_score": 75,
+    "max_queries_per_run": 8,
+    "max_jobs_to_score_per_run": 30,
+    "notification_email": "YOUR_EMAIL_ADDRESS"
+  }' | jq
+
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  "${API_BASE_URL}/me/profile" | jq
+
+RUN_RESPONSE="$(curl --fail-with-body --silent --show-error --max-time 1300 \
+  --request POST "${API_BASE_URL}/me/search" \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data '{}')"
+printf '%s' "$RUN_RESPONSE" | jq
+export SEARCH_RUN_ID="$(printf '%s' "$RUN_RESPONSE" | jq -r '.search_run_id')"
+
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  "${API_BASE_URL}/me/runs/${SEARCH_RUN_ID}" | jq
+
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  "${API_BASE_URL}/me/jobs?days=30&limit=100" | jq
+```
+
+The website must be publicly reachable; localhost, private network addresses, and non-HTTP(S) URLs
+are rejected by the ingestion boundary. `PUT /me/preferences` replaces the entire preferences
+document, so send every preference that should remain active. These HTTPS commands can run from any
+internet-connected terminal; they do not require `railway shell`, `railway ssh`, or
+`railway run`. Use Railway CLI environment injection only for trusted internal CLI operations or
+diagnostics, because those commands connect directly to production resources.
 
 Apply migrations, then run the API:
 

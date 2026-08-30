@@ -64,6 +64,7 @@ async def create_job_search_service(settings: Settings) -> AsyncIterator[JobSear
                     timeout_seconds=search.provider_timeout_seconds,
                     max_results=search.serpapi_max_results,
                     country=search.serpapi_country,
+                    location=search.serpapi_location,
                     minimum_interval_seconds=search.serpapi_minimum_interval_seconds,
                 )
             )

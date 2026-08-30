@@ -2914,11 +2914,13 @@ complete:
 | Jooble Nigeria REST API | Nigeria-specific Jooble index | 500 requests/key lifetime | Not publicly listed; request terms from Jooble |
 | OpenWeb Ninja Remote Jobs | Remote/hybrid roles and geographic eligibility signals | 200 requests/month | $25/month for 10,000 requests |
 
-The implemented default complement is SerpApi for Nigerian local discovery plus Himalayas for
-Nigeria-eligible/worldwide remote discovery. Each generated query invokes each enabled provider,
-so an eight-query weekly run consumes about 35 SerpApi searches per user/month. Keep paid providers
-behind hard monthly limits and do not enable overlapping Google Jobs aggregators simultaneously
-without measuring duplicate rate and marginal recall.
+The recommended implemented complement is SerpApi for local discovery plus Himalayas for
+country-eligible/worldwide remote discovery. Provider geography is resolved from each user's
+explicit preferences; deployment country/location variables are fallbacks only. Each generated
+query still invokes each enabled provider once, so an eight-query weekly run consumes about 35
+SerpApi searches per user/month even when several target countries are distributed across the query
+set. Keep paid providers behind hard monthly limits and do not enable overlapping Google Jobs
+aggregators simultaneously without measuring duplicate rate and marginal recall.
 
 Search-provider cost is likely to become a larger variable cost than the LLM at low frequency.
 
@@ -3446,6 +3448,30 @@ A worldwide remote role remains eligible for a user working from NG.
 Unknown eligibility never causes a hard rejection.
 An explicitly no-sponsorship role is rejected when sponsorship is required.
 Job eligibility evidence survives persistence and provider failures remain isolated.
+```
+
+## Phase 13 — Per-user Provider Geography
+
+Build:
+
+```text
+provider-specific per-request country/location targets
+SerpApi targeting from preferred countries and locations
+Himalayas targeting from remote-work countries
+residence-country fallback before deployment configuration
+deterministic multi-country distribution across bounded queries
+provider registration countries retained as final fallbacks
+```
+
+Acceptance:
+
+```text
+Two users with different geographic preferences produce different provider request parameters.
+SerpApi uses preferred_countries and preferred_locations, then residence_country.
+Himalayas uses remote_work_countries, then residence_country.
+Profiles with no geographic preference continue using Railway/environment defaults.
+Multiple countries do not multiply provider invocations beyond the existing query bound.
+CV and website locations never become search geography without explicit user preferences.
 ```
 
 ---

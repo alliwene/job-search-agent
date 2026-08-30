@@ -6,7 +6,12 @@ from uuid import UUID
 
 import pytest
 
-from job_notifier.domain.models import JobSearchRequest, RawJob, SearchQuery
+from job_notifier.domain.models import (
+    JobSearchRequest,
+    ProviderSearchTarget,
+    RawJob,
+    SearchQuery,
+)
 from job_notifier.search.exceptions import AllProvidersFailedError, ProviderRequestError
 from job_notifier.search.models import ProviderSearchStatus
 from job_notifier.search.normalization import JobNormalizer
@@ -98,6 +103,62 @@ async def test_service_isolates_one_provider_failure_and_applies_runtime_bounds(
     )
     assert successful.requests[0].max_results == 1
     assert successful.requests[0].country == "GB"
+
+
+@pytest.mark.asyncio
+async def test_service_applies_provider_specific_user_target_before_registration_fallback() -> None:
+    serpapi = _Provider("serpapi")
+    himalayas = _Provider("himalayas")
+    service = JobSearchService(
+        registry=ProviderRegistry(
+            (
+                ProviderRegistration(provider=serpapi, country="US"),
+                ProviderRegistration(provider=himalayas, country="GB"),
+            )
+        )
+    )
+    request = _request().model_copy(
+        update={
+            "provider_targets": {
+                "serpapi": ProviderSearchTarget(country="NG", location="Lagos, Nigeria"),
+                "himalayas": ProviderSearchTarget(country="NG"),
+            }
+        }
+    )
+
+    await service.search_sources(request)
+
+    assert serpapi.requests[0].country == "NG"
+    assert serpapi.requests[0].query.location == "Lagos, Nigeria"
+    assert serpapi.requests[0].provider_targets == {}
+    assert himalayas.requests[0].country == "NG"
+    assert himalayas.requests[0].query.location is None
+
+
+@pytest.mark.asyncio
+async def test_service_uses_configured_location_when_user_did_not_supply_one() -> None:
+    serpapi = _Provider("serpapi")
+    service = JobSearchService(
+        registry=ProviderRegistry(
+            (
+                ProviderRegistration(
+                    provider=serpapi,
+                    country="NG",
+                    location="Nigeria",
+                ),
+            )
+        )
+    )
+    request = _request().model_copy(
+        update={
+            "query": _request().query.model_copy(update={"location": "Resume history location"}),
+        }
+    )
+
+    await service.search_sources(request)
+
+    assert serpapi.requests[0].country == "NG"
+    assert serpapi.requests[0].query.location == "Nigeria"
 
 
 @pytest.mark.asyncio

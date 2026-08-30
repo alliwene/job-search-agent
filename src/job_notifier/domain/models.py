@@ -404,6 +404,26 @@ class SearchQuery(DomainModel):
     rationale: str = Field(min_length=1, max_length=1_000)
 
 
+class ProviderSearchTarget(DomainModel):
+    """Per-user geographic overrides for one provider invocation."""
+
+    country: str | None = Field(default=None, min_length=2, max_length=2)
+    location: str | None = Field(default=None, min_length=1, max_length=500)
+
+    @field_validator("country")
+    @classmethod
+    def normalize_country(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _normalize_country_codes((value,))[0]
+
+    @model_validator(mode="after")
+    def require_target_value(self) -> "ProviderSearchTarget":
+        if self.country is None and self.location is None:
+            raise ValueError("a provider search target requires a country or location")
+        return self
+
+
 class JobSearchRequest(DomainModel):
     """Provider-independent input to a job search adapter."""
 
@@ -412,11 +432,28 @@ class JobSearchRequest(DomainModel):
     query: SearchQuery
     max_results: int = Field(default=50, ge=1, le=500)
     country: str | None = Field(default=None, min_length=2, max_length=2)
+    provider_targets: dict[str, ProviderSearchTarget] = Field(default_factory=dict)
 
     @field_validator("country")
     @classmethod
     def normalize_country(cls, value: str | None) -> str | None:
         return value.upper() if value else value
+
+    @field_validator("provider_targets")
+    @classmethod
+    def normalize_provider_targets(
+        cls,
+        value: dict[str, ProviderSearchTarget],
+    ) -> dict[str, ProviderSearchTarget]:
+        normalized: dict[str, ProviderSearchTarget] = {}
+        for provider, target in value.items():
+            name = provider.strip().casefold()
+            if not name:
+                raise ValueError("provider target names cannot be empty")
+            if name in normalized:
+                raise ValueError("provider target names must be unique")
+            normalized[name] = target
+        return normalized
 
 
 class RawJob(DomainModel):

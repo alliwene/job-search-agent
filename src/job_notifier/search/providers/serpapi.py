@@ -121,7 +121,7 @@ class SerpApiProvider:
             terms = f"{terms} remote"
         location = request.query.location
         if location is None or location.casefold() in {"remote", "worldwide"}:
-            location = self._default_location
+            location = self._default_location if country == self._default_country else country
         parameters = {
             "engine": "google_jobs",
             "api_key": self._api_key,

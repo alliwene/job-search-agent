@@ -8,6 +8,7 @@ from job_notifier.graph.artifacts import QuerySearchArtifacts
 from job_notifier.graph.context import RunContext
 from job_notifier.graph.state import JobSearchState, fatal_update, with_warnings
 from job_notifier.search.exceptions import AllProvidersFailedError
+from job_notifier.search.targeting import resolve_provider_targets
 
 
 async def search_jobs(
@@ -22,8 +23,9 @@ async def search_jobs(
     raw_refs: list[str] = []
     warnings: list[str] = []
     any_provider_succeeded = False
+    _, preferences = artifacts.require_profile()
 
-    for query in artifacts.queries:
+    for query_index, query in enumerate(artifacts.queries):
         query_started_at = context.clock()
         try:
             result = await context.services.search.search_sources(
@@ -33,6 +35,11 @@ async def search_jobs(
                     query=query,
                     max_results=context.max_results_per_query,
                     country=context.country,
+                    provider_targets=resolve_provider_targets(
+                        preferences=preferences,
+                        query=query,
+                        query_index=query_index,
+                    ),
                 )
             )
             jobs = result.jobs

@@ -16,6 +16,7 @@ class ProviderRegistration:
     timeout_seconds: float = 30.0
     max_results: int = 50
     country: str | None = None
+    location: str | None = None
     minimum_interval_seconds: float = 0.0
 
     def __post_init__(self) -> None:
@@ -33,6 +34,11 @@ class ProviderRegistration:
             if len(country) != 2 or not country.isalpha():
                 raise ProviderRegistryError("provider country must be a two-letter code")
             object.__setattr__(self, "country", country)
+        if self.location is not None:
+            location = self.location.strip()
+            if not location or len(location) > 500:
+                raise ProviderRegistryError("provider location must contain 1 to 500 characters")
+            object.__setattr__(self, "location", location)
 
 
 class ProviderRegistry:

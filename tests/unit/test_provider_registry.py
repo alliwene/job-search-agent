@@ -52,3 +52,6 @@ def test_registry_rejects_duplicate_or_invalid_provider_policies() -> None:
 
     with pytest.raises(ProviderRegistryError, match="two-letter"):
         ProviderRegistration(provider=_Provider("example"), country="england")
+
+    with pytest.raises(ProviderRegistryError, match="location"):
+        ProviderRegistration(provider=_Provider("other"), location=" ")

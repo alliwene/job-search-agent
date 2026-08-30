@@ -10,7 +10,7 @@ import {
 const runtimeEnvironment = {
   APP_ENV: "production",
   LOG_LEVEL: "INFO",
-  CONFIGURATION_VERSION: "phase-12-v1",
+  CONFIGURATION_VERSION: "phase-13-v1",
   LLM_PROVIDER: "openai",
   OPENAI_BASE_URL: "https://api.hcnsec.cn/v1",
   QUERY_MODEL: "auto",

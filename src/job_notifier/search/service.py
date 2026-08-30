@@ -5,7 +5,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from time import monotonic
 
-from job_notifier.domain.models import JobPosting, JobSearchRequest, RawJob
+from job_notifier.domain.models import JobPosting, JobSearchRequest, ProviderSearchTarget, RawJob
 from job_notifier.search.deduplication import JobDeduplicator
 from job_notifier.search.exceptions import (
     AllProvidersFailedError,
@@ -151,10 +151,21 @@ class JobSearchService:
     ) -> _ProviderInvocation:
         provider = registration.provider
         started_at = self._monotonic_clock()
+        target = request.provider_targets.get(provider.name)
+        effective_query = request.query
+        effective_location = _effective_location(target=target, registration=registration)
+        if effective_location is not None:
+            effective_query = effective_query.model_copy(update={"location": effective_location})
         effective_request = request.model_copy(
             update={
-                "country": request.country or registration.country,
+                "country": (
+                    target.country
+                    if target is not None and target.country is not None
+                    else request.country or registration.country
+                ),
+                "query": effective_query,
                 "max_results": min(request.max_results, registration.max_results),
+                "provider_targets": {},
             }
         )
         try:
@@ -209,3 +220,19 @@ class JobSearchService:
 
     def _duration_ms(self, started_at: float) -> int:
         return max(0, round((self._monotonic_clock() - started_at) * 1_000))
+
+
+def _effective_location(
+    *,
+    target: ProviderSearchTarget | None,
+    registration: ProviderRegistration,
+) -> str | None:
+    if target is None:
+        return registration.location
+    if target.location is not None:
+        return target.location
+    if registration.location is None:
+        return None
+    if target.country == registration.country:
+        return registration.location
+    return target.country or registration.location

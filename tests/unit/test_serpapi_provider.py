@@ -83,6 +83,27 @@ async def test_serpapi_translates_remote_job_and_relative_posted_time() -> None:
 
 
 @pytest.mark.asyncio
+async def test_serpapi_does_not_reuse_default_location_for_another_user_country() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"jobs_results": []})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        provider = SerpApiProvider(
+            client=client,
+            api_key="secret",
+            default_country="NG",
+            default_location="Nigeria",
+        )
+        await provider.search(_request().model_copy(update={"country": "GB"}))
+
+    assert requests[0].url.params["gl"] == "gb"
+    assert requests[0].url.params["location"] == "GB"
+
+
+@pytest.mark.asyncio
 async def test_serpapi_requires_key_and_classifies_timeout_and_api_error() -> None:
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(200))
