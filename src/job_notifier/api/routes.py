@@ -307,7 +307,7 @@ async def list_runs(
 ) -> list[SearchRunResponse]:
     """List the caller's recent search runs."""
     runs = await runtime.management.list_runs(user_id=_user_id(principal), limit=limit)
-    return [SearchRunResponse.model_validate(run.model_dump()) for run in runs]
+    return [SearchRunResponse.from_domain(run) for run in runs]
 
 
 @router.get("/me/runs/{run_id}", response_model=SearchRunResponse)
@@ -318,7 +318,7 @@ async def get_run(
 ) -> SearchRunResponse:
     """Return a run only through its owner-scoped lookup."""
     run = await runtime.management.get_run(user_id=_user_id(principal), run_id=run_id)
-    return SearchRunResponse.model_validate(run.model_dump())
+    return SearchRunResponse.from_domain(run)
 
 
 @router.get("/me/jobs", response_model=list[JobPosting])

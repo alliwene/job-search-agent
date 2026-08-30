@@ -27,7 +27,7 @@ from job_notifier.api.runtime import ApiRuntime
 from job_notifier.auth.service import IdentityService
 from job_notifier.auth.verifier import Auth0AccessTokenVerifier, JwksKeyResolver
 from job_notifier.config import AuthSettings, Environment, MonitoringSettings, Settings
-from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.domain.models import CandidateProfile, SearchPreferences, SearchRun
 from job_notifier.exceptions import ConfigurationError
 from job_notifier.observability.operations import Readiness
 from job_notifier.persistence.orm import Base, CandidateProfileRow, CandidateProfileVersionRow
@@ -128,6 +128,21 @@ class _Personalizer:
             reused_source_ids=(),
             profile_version_created=True,
         )
+
+
+class _RunHistoryManagement:
+    def __init__(self, run: SearchRun) -> None:
+        self.run = run
+
+    async def list_runs(self, *, user_id: UUID, limit: int) -> tuple[SearchRun, ...]:
+        assert user_id == self.run.user_id
+        assert limit == 25
+        return (self.run,)
+
+    async def get_run(self, *, user_id: UUID, run_id: UUID) -> SearchRun:
+        assert user_id == self.run.user_id
+        assert run_id == self.run.id
+        return self.run
 
 
 @asynccontextmanager
@@ -469,6 +484,44 @@ async def test_manual_run_uses_resolved_user_and_never_accepts_user_id_input() -
         "status": "success",
     }
     assert context.manual_runs.user_ids == [UUID(me.json()["user_id"])]
+
+
+@pytest.mark.asyncio
+async def test_run_routes_exclude_internal_error_message_from_public_response() -> None:
+    context = await _api_context(raise_app_exceptions=False)
+    token = _token(subject="auth0|run-reader", permissions=("runs:read",))
+    headers = _authorization(token)
+    try:
+        me = await context.client.get("/me", headers=headers)
+        run = SearchRun(
+            id=UUID(int=930),
+            user_id=UUID(me.json()["user_id"]),
+            profile_id=UUID(int=931),
+            profile_version=1,
+            trigger_type="manual",
+            started_at=_NOW,
+            completed_at=_NOW,
+            status="partial_success",
+            graph_version="graph-v1",
+            configuration_version="config-v1",
+            error_code="provider_partial_failure",
+            error_message="provider:serpapi:provider_timeout",
+        )
+        context.runtime.management = cast(
+            ManagementService,
+            _RunHistoryManagement(run),
+        )
+
+        detail = await context.client.get(f"/me/runs/{run.id}", headers=headers)
+        listing = await context.client.get("/me/runs", headers=headers)
+    finally:
+        await context.close()
+
+    assert detail.status_code == 200
+    assert listing.status_code == 200
+    assert detail.json()["error_code"] == "provider_partial_failure"
+    assert "error_message" not in detail.json()
+    assert "error_message" not in listing.json()[0]
 
 
 @pytest.mark.asyncio

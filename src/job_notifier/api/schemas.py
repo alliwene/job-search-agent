@@ -1,13 +1,14 @@
 """Explicit FastAPI request and response schemas; ORM rows never cross this boundary."""
 
 from datetime import datetime
+from typing import Self
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from job_notifier.domain.enums import SearchRunStatus, TriggerType
-from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.domain.models import CandidateProfile, SearchPreferences, SearchRun
 from job_notifier.domain.scheduling import normalize_cron_expression
 
 
@@ -171,6 +172,11 @@ class SearchRunResponse(ApiModel):
     configuration_version: str
     langsmith_trace_id: str | None
     error_code: str | None
+
+    @classmethod
+    def from_domain(cls, run: SearchRun) -> Self:
+        """Project one domain run through the public response-field allowlist."""
+        return cls.model_validate(run.model_dump(include=set(cls.model_fields)))
 
 
 __all__ = [
