@@ -208,6 +208,62 @@ class SearchPreferencesRow(Base):
     )
 
 
+class ScheduleRow(Base):
+    """One user-owned recurring local-time schedule with an internal dispatch lease."""
+
+    __tablename__ = "schedules"
+    __table_args__ = (
+        UniqueConstraint("id", "user_id", name="uq_schedules_id_user_id"),
+        ForeignKeyConstraint(
+            ["profile_id", "user_id"],
+            ["candidate_profiles.id", "candidate_profiles.user_id"],
+            name="fk_schedules_profile_owner",
+        ),
+        CheckConstraint(
+            "(claim_token IS NULL AND claimed_until IS NULL) OR "
+            "(claim_token IS NOT NULL AND claimed_until IS NOT NULL)",
+            name="ck_schedules_claim_consistency",
+        ),
+        CheckConstraint(
+            "NOT enabled OR next_run_at IS NOT NULL",
+            name="ck_schedules_enabled_next_run",
+        ),
+        Index("ix_schedules_user", "user_id", "enabled"),
+        Index(
+            "ix_schedules_due",
+            "next_run_at",
+            postgresql_where=text("enabled"),
+            sqlite_where=text("enabled"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+    profile_id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), nullable=False)
+    timezone: Mapped[str] = mapped_column(String(100), nullable=False)
+    local_cron_expression: Mapped[str] = mapped_column(String(255), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_token: Mapped[UUID | None] = mapped_column(Uuid(as_uuid=True))
+    claimed_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class SearchRunRow(Base):
     """One durable execution summary tied to an exact profile version."""
 

@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 7.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 8.
 
 ## Phase 1 capabilities
 
@@ -106,6 +106,24 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - LangSmith client-level input and output hiding is enabled by default as a second privacy boundary,
   and non-live tests forcibly disable trace export.
 
+## Phase 8 capabilities
+
+- Multiple independent schedules per user are persisted with their original five-field cron
+  expression and IANA timezone; `next_run_at` is calculated in UTC with DST-aware local-time rules.
+- Owner-scoped create, list, read, update, enable/disable, and delete operations share a
+  `ScheduleService` that will also back the authenticated Phase 9 API.
+- The due dispatcher claims only enabled schedules belonging to active users using short
+  transactions, `FOR UPDATE SKIP LOCKED`, and expiring claim leases.
+- A scheduled occurrence derives a stable `search_run_id` from its schedule and due time. A worker
+  retry detects an already-persisted run and advances the schedule without executing it twice.
+- Scheduled and manual execution use the same `JobSearchRunExecutor`, graph, runtime context,
+  persistence, tracing, and notification boundaries; neither path stores or refreshes a human
+  Auth0 access token.
+- Dispatch batches have configurable size, concurrency, execution timeout, and lease duration.
+  Individual failures are isolated and released for retry without blocking other users.
+- Trusted CLI commands provide deployment-time schedule bootstrapping, manual `run-now`, and the
+  finite `dispatch-due` process intended for Railway Cron.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and PostgreSQL for migration/integration work.
@@ -168,6 +186,56 @@ an Alembic revision and checked into source control.
 
 Migration files use `YYYY-MM-DD_<12-character revision>_<snake_case_description>.py`; this is
 enforced for newly generated revisions by the Alembic `file_template` setting.
+
+## Schedule management and manual runs
+
+Before the authenticated management API arrives in Phase 9, bootstrap schedules only from a
+trusted shell using internal UUIDs already stored in PostgreSQL:
+
+```bash
+uv run job-notifier schedule create \
+  --user-id 00000000-0000-0000-0000-000000000001 \
+  --profile-id 00000000-0000-0000-0000-000000000002 \
+  --timezone Africa/Lagos \
+  --cron "0 9 * * 1"
+
+uv run job-notifier schedule list \
+  --user-id 00000000-0000-0000-0000-000000000001
+
+uv run job-notifier schedule update \
+  --user-id 00000000-0000-0000-0000-000000000001 \
+  --schedule-id 00000000-0000-0000-0000-000000000003 \
+  --disable
+
+uv run job-notifier run-now \
+  --user-id 00000000-0000-0000-0000-000000000001
+```
+
+The cron expression is evaluated in the named local timezone. The stored `next_run_at` is an aware
+UTC instant and is recalculated when the timezone, cron expression, or enabled state changes.
+Schedules reject six/seven-field expressions and impossible strict dates.
+
+`run-now` is a trusted internal command. The public Phase 9 endpoint must resolve `user_id` from the
+validated authenticated principal rather than accepting it from a request body.
+
+## Railway cron dispatcher
+
+Create a Railway Cron service from this repository with this start command:
+
+```bash
+uv run job-notifier dispatch-due
+```
+
+Configure Railway itself with a UTC polling cadence such as `*/5 * * * *`. That outer cron does not
+encode any user's schedule; PostgreSQL remains the source of truth and the dispatcher selects rows
+whose timezone-derived `next_run_at` is due. Each invocation handles at most
+`SCHEDULER_BATCH_SIZE`, runs no more than `SCHEDULER_MAX_CONCURRENCY` workflows simultaneously, and
+then closes tracing clients and the database pool before exiting.
+
+Keep `SCHEDULER_CLAIM_LEASE_SECONDS` greater than `SCHEDULER_RUN_TIMEOUT_SECONDS`. Railway skips a
+new cron invocation while the previous process is still active, so the dispatcher is deliberately
+finite. A managed LangSmith cron can later call the same executor seam, but it must not replace the
+PostgreSQL schedule source of truth.
 
 ## Configuration
 
@@ -275,4 +343,5 @@ make check             run all formatting, lint, type, and non-live test gates
 make graph             compile the reusable graph and print its Mermaid topology
 make db-upgrade        apply Alembic migrations
 make run               run the foundation smoke entry point
+make dispatch-due      claim and execute one finite due-schedule batch
 ```

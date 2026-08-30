@@ -15,3 +15,7 @@ class EntityNotFoundError(JobNotifierError):
 
 class PersistenceError(JobNotifierError):
     """Raised when a persistence boundary cannot complete an operation."""
+
+
+class ScheduleClaimLostError(JobNotifierError):
+    """Raised when a worker no longer owns the schedule occurrence it completed."""

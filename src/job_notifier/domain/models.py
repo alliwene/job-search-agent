@@ -16,6 +16,7 @@ from job_notifier.domain.enums import (
     TriggerType,
     WorkArrangement,
 )
+from job_notifier.domain.scheduling import normalize_cron_expression
 
 _DomainModelT = TypeVar("_DomainModelT", bound="DomainModel")
 
@@ -490,6 +491,11 @@ class JobSearchSchedule(DomainModel):
         except ZoneInfoNotFoundError as error:
             raise ValueError("timezone must be a valid IANA timezone") from error
         return value
+
+    @field_validator("local_cron_expression")
+    @classmethod
+    def validate_cron_expression(cls, value: str) -> str:
+        return normalize_cron_expression(value)
 
     @field_validator("last_run_at", "next_run_at")
     @classmethod

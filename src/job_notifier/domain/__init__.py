@@ -40,6 +40,7 @@ from job_notifier.domain.models import (
     WorkExperience,
 )
 from job_notifier.domain.protocols import JobSearchProvider, NotificationProvider
+from job_notifier.domain.scheduling import next_utc_occurrence, normalize_cron_expression
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 
 __all__ = [
@@ -80,4 +81,6 @@ __all__ = [
     "User",
     "WorkArrangement",
     "WorkExperience",
+    "next_utc_occurrence",
+    "normalize_cron_expression",
 ]

@@ -301,6 +301,28 @@ class SchedulingSettings(EnvironmentSettings):
     """Dispatcher safety bounds."""
 
     batch_size: int = Field(default=25, ge=1, le=1_000, validation_alias="SCHEDULER_BATCH_SIZE")
+    max_concurrency: int = Field(
+        default=4,
+        ge=1,
+        le=100,
+        validation_alias="SCHEDULER_MAX_CONCURRENCY",
+    )
+    run_timeout_seconds: float = Field(
+        default=1_200,
+        gt=0,
+        validation_alias="SCHEDULER_RUN_TIMEOUT_SECONDS",
+    )
+    claim_lease_seconds: float = Field(
+        default=1_500,
+        gt=0,
+        validation_alias="SCHEDULER_CLAIM_LEASE_SECONDS",
+    )
+
+    @model_validator(mode="after")
+    def validate_claim_lease(self) -> "SchedulingSettings":
+        if self.claim_lease_seconds <= self.run_timeout_seconds:
+            raise ValueError("scheduler claim lease must exceed the run timeout")
+        return self
 
 
 class PersonalizationSettings(EnvironmentSettings):

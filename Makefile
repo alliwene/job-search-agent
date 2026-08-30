@@ -1,7 +1,7 @@
 UV_CACHE_DIR ?= /tmp/job-notifier-uv-cache
 UV := env UV_CACHE_DIR=$(UV_CACHE_DIR) uv
 
-.PHONY: install format lint typecheck test test-unit test-integration check graph db-upgrade run
+.PHONY: install format lint typecheck test test-unit test-integration check graph db-upgrade run dispatch-due
 
 install:
 	$(UV) sync --locked
@@ -36,3 +36,6 @@ db-upgrade:
 
 run:
 	$(UV) run job-notifier
+
+dispatch-due:
+	$(UV) run job-notifier dispatch-due

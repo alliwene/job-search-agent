@@ -57,6 +57,7 @@ class SqlAlchemyUserRepository:
             return None
         row.is_active = is_active
         await self._session.flush()
+        await self._session.refresh(row)
         return self._to_domain(row)
 
     @staticmethod

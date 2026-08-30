@@ -37,6 +37,10 @@ from job_notifier.persistence.repositories.runs import (
     SqlAlchemySearchQueryRepository,
     SqlAlchemySearchRunRepository,
 )
+from job_notifier.persistence.repositories.schedules import (
+    ScheduleRepository,
+    SqlAlchemyScheduleRepository,
+)
 from job_notifier.persistence.repositories.users import SqlAlchemyUserRepository, UserRepository
 
 
@@ -55,6 +59,7 @@ class UnitOfWork(Protocol):
     filter_results: JobFilterResultRepository
     evaluations: JobEvaluationRepository
     notifications: NotificationRepository
+    schedules: ScheduleRepository
 
     async def __aenter__(self) -> Self:
         """Start an isolated transaction scope."""
@@ -101,6 +106,7 @@ class SqlAlchemyUnitOfWork:
         self.filter_results: JobFilterResultRepository
         self.evaluations: JobEvaluationRepository
         self.notifications: NotificationRepository
+        self.schedules: ScheduleRepository
 
     async def __aenter__(self) -> Self:
         if self._session is not None:
@@ -119,6 +125,7 @@ class SqlAlchemyUnitOfWork:
         self.filter_results = SqlAlchemyJobFilterResultRepository(self._session)
         self.evaluations = SqlAlchemyJobEvaluationRepository(self._session)
         self.notifications = SqlAlchemyNotificationRepository(self._session)
+        self.schedules = SqlAlchemyScheduleRepository(self._session)
         return self
 
     async def __aexit__(

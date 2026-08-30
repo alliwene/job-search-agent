@@ -32,7 +32,11 @@ from job_notifier.persistence.repositories.runs import (
     SqlAlchemySearchQueryRepository,
     SqlAlchemySearchRunRepository,
 )
-from job_notifier.persistence.repositories.schedules import ScheduleRepository
+from job_notifier.persistence.repositories.schedules import (
+    ScheduleClaim,
+    ScheduleRepository,
+    SqlAlchemyScheduleRepository,
+)
 from job_notifier.persistence.repositories.users import SqlAlchemyUserRepository, UserRepository
 
 __all__ = [
@@ -43,6 +47,7 @@ __all__ = [
     "JobRepository",
     "NotificationRepository",
     "ProfileSourceRepository",
+    "ScheduleClaim",
     "ScheduleRepository",
     "SearchPreferencesRepository",
     "SearchProviderRunRepository",
@@ -55,6 +60,7 @@ __all__ = [
     "SqlAlchemyJobRepository",
     "SqlAlchemyNotificationRepository",
     "SqlAlchemyProfileSourceRepository",
+    "SqlAlchemyScheduleRepository",
     "SqlAlchemySearchPreferencesRepository",
     "SqlAlchemySearchProviderRunRepository",
     "SqlAlchemySearchQueryRepository",

@@ -94,6 +94,23 @@ def test_phase_five_metadata_contains_complete_business_history() -> None:
     )
 
 
+def test_phase_eight_metadata_contains_due_schedule_claim_state() -> None:
+    schedules = Base.metadata.tables["schedules"]
+
+    assert {
+        "timezone",
+        "local_cron_expression",
+        "last_run_at",
+        "next_run_at",
+        "claim_token",
+        "claimed_until",
+    }.issubset(schedules.columns.keys())
+    assert {index.name for index in schedules.indexes} >= {
+        "ix_schedules_due",
+        "ix_schedules_user",
+    }
+
+
 def test_migration_filename_contains_date_revision_and_slug() -> None:
     migration_files = tuple(sorted((_PROJECT_ROOT / "migrations" / "versions").glob("*.py")))
 

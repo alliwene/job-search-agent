@@ -8,6 +8,7 @@ from job_notifier.config import (
     Environment,
     LangSmithSettings,
     LLMSettings,
+    SchedulingSettings,
     ScoringSettings,
     SearchSettings,
     Settings,
@@ -93,3 +94,14 @@ def test_langsmith_settings_are_private_by_default_and_require_credentials() -> 
 
     with pytest.raises(ValidationError, match="absolute HTTP"):
         LangSmithSettings(_env_file=None, endpoint="not-a-url")
+
+
+def test_scheduler_claim_lease_must_outlast_bounded_run() -> None:
+    settings = SchedulingSettings(
+        run_timeout_seconds=120,
+        claim_lease_seconds=180,
+    )
+
+    assert settings.max_concurrency == 4
+    with pytest.raises(ValidationError, match="claim lease"):
+        SchedulingSettings(run_timeout_seconds=120, claim_lease_seconds=120)
