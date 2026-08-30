@@ -1737,6 +1737,7 @@ Example nested model:
 ```python
 class LLMSettings(BaseModel):
     provider: str
+    base_url: str
     query_model: str
     scoring_model: str
     summarization_model: str
@@ -1781,6 +1782,11 @@ AUTH0_CLIENT_ID=
 AUTH0_CLIENT_SECRET=
 
 OPENAI_API_KEY=
+OPENAI_BASE_URL=https://api.hcnsec.cn/v1
+QUERY_MODEL=auto
+SCORING_MODEL=auto
+SUMMARIZATION_MODEL=auto
+PROFILE_EXTRACTION_MODEL=auto
 
 LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=
@@ -1826,6 +1832,12 @@ notification_summarizer
 Do not instantiate provider SDK clients throughout graph nodes.
 
 This makes model replacement and testing easy.
+
+The initial Railway deployment uses the OpenAI SDK with the OpenAI-compatible base URL
+`https://api.hcnsec.cn/v1` and sets every logical model role to `auto`. `OPENAI_API_KEY` contains a
+key issued by that provider. Keep the base URL configurable so the application can return to the
+official OpenAI endpoint or another compatible provider without changing business code. Any
+replacement endpoint and selected model must support the Responses API and Structured Outputs.
 
 ---
 

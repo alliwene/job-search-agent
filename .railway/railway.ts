@@ -11,6 +11,12 @@ const runtimeEnvironment = {
   APP_ENV: "production",
   LOG_LEVEL: "INFO",
   CONFIGURATION_VERSION: "phase-10-v1",
+  LLM_PROVIDER: "openai",
+  OPENAI_BASE_URL: "https://api.hcnsec.cn/v1",
+  QUERY_MODEL: "auto",
+  SCORING_MODEL: "auto",
+  SUMMARIZATION_MODEL: "auto",
+  PROFILE_EXTRACTION_MODEL: "auto",
   AUTH_REQUIRED: "true",
   AUTH_PROVIDER: "auth0",
   AUTH0_ALGORITHM: "RS256",
@@ -34,9 +40,6 @@ const runtimeEnvironment = {
 
 const managedValues = {
   OPENAI_API_KEY: preserve(),
-  QUERY_MODEL: preserve(),
-  SCORING_MODEL: preserve(),
-  PROFILE_EXTRACTION_MODEL: preserve(),
   LLM_INPUT_COST_USD_PER_MILLION_TOKENS: preserve(),
   LLM_OUTPUT_COST_USD_PER_MILLION_TOKENS: preserve(),
   ADZUNA_APP_ID: preserve(),

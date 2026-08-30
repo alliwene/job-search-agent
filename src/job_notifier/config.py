@@ -66,6 +66,10 @@ class LLMSettings(EnvironmentSettings):
 
     provider: str = Field(default="openai", validation_alias="LLM_PROVIDER")
     api_key: SecretStr | None = Field(default=None, validation_alias="OPENAI_API_KEY")
+    base_url: str = Field(
+        default="https://api.openai.com/v1",
+        validation_alias="OPENAI_BASE_URL",
+    )
     query_model: str = Field(default="", validation_alias="QUERY_MODEL")
     scoring_model: str = Field(default="", validation_alias="SCORING_MODEL")
     summarization_model: str = Field(default="", validation_alias="SUMMARIZATION_MODEL")
@@ -87,6 +91,14 @@ class LLMSettings(EnvironmentSettings):
         default=5, ge=1, le=100, validation_alias="MAX_SCORING_CONCURRENCY"
     )
     timeout_seconds: float = Field(default=60.0, gt=0, validation_alias="LLM_TIMEOUT_SECONDS")
+
+    @field_validator("base_url")
+    @classmethod
+    def validate_base_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("OPENAI_BASE_URL must be an absolute HTTP(S) URL")
+        return value.rstrip("/")
 
 
 class LangSmithSettings(EnvironmentSettings):

@@ -60,6 +60,33 @@ def test_openai_client_factory_requires_supported_provider_and_api_key() -> None
         create_openai_client(LLMSettings(provider="openai", api_key=None))
 
 
+def test_openai_client_factory_uses_configured_compatible_api_base() -> None:
+    settings = LLMSettings(
+        _env_file=None,
+        provider="openai",
+        api_key="secret",
+        base_url="https://api.hcnsec.cn/v1/",
+        query_model="auto",
+        scoring_model="auto",
+        summarization_model="auto",
+        profile_extraction_model="auto",
+    )
+
+    client = create_openai_client(settings)
+
+    assert settings.base_url == "https://api.hcnsec.cn/v1"
+    assert str(client.base_url) == "https://api.hcnsec.cn/v1/"
+    assert settings.query_model == "auto"
+    assert settings.scoring_model == "auto"
+    assert settings.summarization_model == "auto"
+    assert settings.profile_extraction_model == "auto"
+
+
+def test_llm_settings_reject_invalid_compatible_api_base() -> None:
+    with pytest.raises(ValidationError, match="OPENAI_BASE_URL"):
+        LLMSettings(_env_file=None, base_url="not-a-url")
+
+
 def test_search_provider_settings_normalize_country_and_validate_rate_policy() -> None:
     settings = SearchSettings(
         adzuna_country="us",

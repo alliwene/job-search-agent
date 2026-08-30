@@ -179,9 +179,12 @@ The API is then available at `http://localhost:8000`; liveness and readiness are
 `/health/live` and `/health/ready`. `make dev` enables reload for local development. `make api` runs
 the non-reloading listener used by the container.
 
-For profile extraction and graph query generation, also set `OPENAI_API_KEY`,
-`PROFILE_EXTRACTION_MODEL`, and `QUERY_MODEL` in `.env`. The models must support Structured Outputs.
-The adapters disable provider-side response storage for these requests.
+The default deployment uses the OpenAI SDK against the OpenAI-compatible
+`https://api.hcnsec.cn/v1` endpoint. Set `OPENAI_API_KEY` to a key issued by that provider;
+`QUERY_MODEL`, `SCORING_MODEL`, `SUMMARIZATION_MODEL`, and `PROFILE_EXTRACTION_MODEL` are all
+configured as `auto`. The selected upstream must support the Responses API and Structured Outputs.
+The adapters disable provider-side response storage for these requests. Override `OPENAI_BASE_URL`
+and the logical model variables to use a different compatible provider.
 
 To enable the initial search provider, register for Adzuna API credentials and set:
 
@@ -195,9 +198,9 @@ ADZUNA_COUNTRY=GB
 Provider result limits, priority, request timeout, and minimum call interval are configured through
 the remaining search variables in `.env.example`.
 
-For semantic job scoring, set `SCORING_MODEL`. The component weights in `.env.example` must total
-100. `MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound
-model traffic and downstream notification volume.
+For semantic job scoring, the component weights in `.env.example` must total 100.
+`MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound model
+traffic and downstream notification volume.
 
 LangSmith tracing is optional. Create a LangSmith API key, then enable it with:
 
@@ -340,11 +343,9 @@ The repository contains current Railway Infrastructure as Code in `.railway/rail
 - `job-notifier-dispatcher`, running `job-notifier dispatch-due` at `0 * * * 1` UTC and exiting after
   each finite batch.
 
-The current Railway trigger runs each Monday at 08:00 UTC, aligned with a database schedule of
-`0 9 * * 1` in `Africa/Lagos`. PostgreSQL remains the source of truth, and only schedules whose
-timezone-aware `next_run_at` is due execute a graph. If the project later supports users with
-different execution times or daylight-saving timezones, increase the outer dispatcher cadence to
-hourly so due schedules are delayed by no more than an hour.
+The current Railway trigger runs at the start of every hour on Mondays in UTC. PostgreSQL remains
+the source of truth, and only schedules whose timezone-aware `next_run_at` is due execute a graph.
+Monday schedules are therefore delayed by no more than an hour, subject to the UTC boundary.
 
 Initial setup:
 
@@ -352,10 +353,11 @@ Initial setup:
    newer, authenticate, and link this checkout to that project/environment.
 2. Run `npm ci --prefix .railway`, then review `railway config plan` and apply it with
    `railway config apply`. Review every plan; destructive changes require separate confirmation.
-3. In both application services, set `OPENAI_API_KEY`, `QUERY_MODEL`, `SCORING_MODEL`,
-   `PROFILE_EXTRACTION_MODEL`, `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY`,
-   `AUTH0_ISSUER`, `AUTH0_AUDIENCE`, and `AUTH0_JWKS_URL`. Set `RESEND_API_KEY` and `EMAIL_FROM`
-   when an email coordinator is composed.
+3. In both application services, set `OPENAI_API_KEY` to the key issued for
+   `https://api.hcnsec.cn/v1`, plus `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY`,
+   `AUTH0_ISSUER`, `AUTH0_AUDIENCE`, and `AUTH0_JWKS_URL`. Railway configures
+   `OPENAI_BASE_URL=https://api.hcnsec.cn/v1` and every logical model role as `auto`. Set
+   `RESEND_API_KEY` and `EMAIL_FROM` when an email coordinator is composed.
 4. Set current model prices in `LLM_INPUT_COST_USD_PER_MILLION_TOKENS` and
    `LLM_OUTPUT_COST_USD_PER_MILLION_TOKENS` on both services. Zero keeps token/call ceilings active
    but makes the monetary estimate zero, so production should use the actual prices for its models.
@@ -398,9 +400,9 @@ The Railway IaC dispatcher service uses this start command inside the production
 job-notifier dispatch-due
 ```
 
-Railway currently invokes the dispatcher at `0 8 * * 1` UTC, aligned with Monday at 09:00 in
-`Africa/Lagos`. PostgreSQL remains the source of truth and the dispatcher selects rows whose
-timezone-derived `next_run_at` is due. Each invocation handles at most
+Railway currently invokes the dispatcher at `0 * * * 1`, at the start of each UTC hour on Monday.
+PostgreSQL remains the source of truth and the dispatcher selects rows whose timezone-derived
+`next_run_at` is due. Each invocation handles at most
 `SCHEDULER_BATCH_SIZE`, runs no more than `SCHEDULER_MAX_CONCURRENCY` workflows simultaneously, and
 then closes tracing clients and the database pool before exiting.
 

@@ -18,6 +18,7 @@ def create_openai_client(settings: LLMSettings) -> AsyncOpenAI:
         raise ConfigurationError("OPENAI_API_KEY is required for OpenAI-backed LLM roles")
     return AsyncOpenAI(
         api_key=settings.api_key.get_secret_value(),
+        base_url=settings.base_url,
         timeout=settings.timeout_seconds,
         max_retries=2,
     )
