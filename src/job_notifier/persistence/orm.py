@@ -520,6 +520,11 @@ class JobRow(Base):
     country: Mapped[str | None] = mapped_column(String(2))
     location: Mapped[str | None] = mapped_column(String(500))
     remote_type: Mapped[str | None] = mapped_column(String(32))
+    eligibility_data: Mapped[dict[str, object]] = mapped_column(
+        _JSON_DOCUMENT,
+        nullable=False,
+        default=dict,
+    )
     description: Mapped[str] = mapped_column(Text, nullable=False)
     salary_min: Mapped[int | None] = mapped_column(Integer)
     salary_max: Mapped[int | None] = mapped_column(Integer)

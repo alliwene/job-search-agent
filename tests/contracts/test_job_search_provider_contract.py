@@ -7,10 +7,12 @@ from uuid import UUID
 import httpx
 import pytest
 
-from job_notifier.domain.enums import EmploymentType
+from job_notifier.domain.enums import EmploymentType, RemoteEligibilityScope, WorkArrangement
 from job_notifier.domain.models import JobSearchRequest, RawJob, SearchQuery
 from job_notifier.domain.protocols import JobSearchProvider
 from job_notifier.search.providers.adzuna import AdzunaProvider
+from job_notifier.search.providers.himalayas import HimalayasProvider
+from job_notifier.search.providers.serpapi import SerpApiProvider
 
 pytestmark = pytest.mark.contract
 
@@ -19,6 +21,7 @@ pytestmark = pytest.mark.contract
 class _ProviderCase:
     provider: JobSearchProvider
     requests: list[httpx.Request]
+    expected_external_id: str
 
 
 def _request(*, max_results: int = 1) -> JobSearchRequest:
@@ -37,7 +40,7 @@ def _request(*, max_results: int = 1) -> JobSearchRequest:
     )
 
 
-def _payload() -> dict[str, object]:
+def _adzuna_payload() -> dict[str, object]:
     base_job = {
         "title": "Applied AI Engineer",
         "company": {"display_name": "Example Corp"},
@@ -66,23 +69,98 @@ def _payload() -> dict[str, object]:
     }
 
 
-@pytest.fixture
-async def provider_case() -> AsyncIterator[_ProviderCase]:
+def _serpapi_payload() -> dict[str, object]:
+    job = {
+        "title": "Applied AI Engineer",
+        "company_name": "Example Corp",
+        "location": "London",
+        "description": "Build reliable AI systems.",
+        "detected_extensions": {
+            "posted_at": "1 day ago",
+            "schedule_type": "Full-time",
+        },
+        "apply_options": [{"title": "Example", "link": "https://jobs.example.test/serp-1"}],
+    }
+    return {
+        "jobs_results": [
+            {**job, "job_id": "serpapi-1"},
+            {**job, "job_id": "serpapi-2"},
+        ]
+    }
+
+
+def _himalayas_payload() -> dict[str, object]:
+    job = {
+        "title": "Applied AI Engineer",
+        "excerpt": "Build reliable AI systems.",
+        "companyName": "Example Corp",
+        "employmentType": "Full Time",
+        "minSalary": 150000,
+        "maxSalary": 190000,
+        "salaryPeriod": "annual",
+        "currency": "GBP",
+        "locationRestrictions": [{"alpha2": "GB", "name": "United Kingdom"}],
+        "timezoneRestrictions": ["UTC+0"],
+        "categories": ["Engineering"],
+        "description": "Build reliable AI systems.",
+        "pubDate": 1788163200000,
+    }
+    return {
+        "jobs": [
+            {
+                **job,
+                "guid": "himalayas-1",
+                "applicationLink": "https://himalayas.app/jobs/himalayas-1",
+            },
+            {
+                **job,
+                "guid": "himalayas-2",
+                "applicationLink": "https://himalayas.app/jobs/himalayas-2",
+            },
+        ]
+    }
+
+
+@pytest.fixture(params=("adzuna", "serpapi", "himalayas"))
+async def provider_case(request: pytest.FixtureRequest) -> AsyncIterator[_ProviderCase]:
     requests: list[httpx.Request] = []
+
+    provider_name = str(request.param)
+    payloads = {
+        "adzuna": _adzuna_payload(),
+        "serpapi": _serpapi_payload(),
+        "himalayas": _himalayas_payload(),
+    }
 
     def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx.Response(200, json=_payload())
+        return httpx.Response(200, json=payloads[provider_name])
 
     async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
-        yield _ProviderCase(
-            provider=AdzunaProvider(
+        providers: dict[str, JobSearchProvider] = {
+            "adzuna": AdzunaProvider(
                 client=client,
                 app_id="test-app",
                 app_key="test-key",
                 request_timeout_seconds=2,
             ),
+            "serpapi": SerpApiProvider(
+                client=client,
+                api_key="test-key",
+                default_country="GB",
+                default_location="United Kingdom",
+                request_timeout_seconds=2,
+            ),
+            "himalayas": HimalayasProvider(
+                client=client,
+                default_country="GB",
+                request_timeout_seconds=2,
+            ),
+        }
+        yield _ProviderCase(
+            provider=providers[provider_name],
             requests=requests,
+            expected_external_id=f"{provider_name}-1",
         )
 
 
@@ -100,12 +178,18 @@ async def test_provider_returns_only_bounded_provider_neutral_jobs(
     assert len(jobs) == 1
     assert all(isinstance(job, RawJob) for job in jobs)
     assert all(job.provider == provider_case.provider.name for job in jobs)
-    assert jobs[0].external_id == "adzuna-1"
+    assert jobs[0].external_id == provider_case.expected_external_id
     assert jobs[0].external_id_is_stable is True
-    assert jobs[0].country == "GB"
+    if jobs[0].provider != "himalayas":
+        assert jobs[0].country == "GB"
     assert jobs[0].employment_type is EmploymentType.FULL_TIME
-    assert jobs[0].salary_currency == "GBP"
+    if jobs[0].provider != "serpapi":
+        assert jobs[0].salary_currency == "GBP"
     assert jobs[0].posted_at is not None and jobs[0].posted_at.utcoffset() is not None
+    if jobs[0].provider == "himalayas":
+        assert jobs[0].remote_type is WorkArrangement.REMOTE
+        assert jobs[0].remote_eligibility_scope is RemoteEligibilityScope.RESTRICTED
+        assert jobs[0].remote_eligible_countries == ("GB",)
 
 
 @pytest.mark.asyncio
@@ -115,10 +199,22 @@ async def test_provider_translates_the_common_request_contract(
     await provider_case.provider.search(_request())
 
     request = provider_case.requests[0]
-    assert request.url.path == "/v1/api/jobs/gb/search/1"
-    assert request.url.params["what"] == "Applied AI Engineer Python"
-    assert request.url.params["where"] == "London"
-    assert request.url.params["results_per_page"] == "1"
+    if provider_case.provider.name == "adzuna":
+        assert request.url.path == "/v1/api/jobs/gb/search/1"
+        assert request.url.params["what"] == "Applied AI Engineer Python"
+        assert request.url.params["where"] == "London"
+        assert request.url.params["results_per_page"] == "1"
+    elif provider_case.provider.name == "serpapi":
+        assert request.url.path == "/search.json"
+        assert request.url.params["engine"] == "google_jobs"
+        assert request.url.params["q"] == "Applied AI Engineer Python"
+        assert request.url.params["location"] == "London"
+        assert request.url.params["gl"] == "gb"
+    else:
+        assert request.url.path == "/jobs/api/search"
+        assert request.url.params["q"] == "Applied AI Engineer Python"
+        assert request.url.params["country"] == "GB"
+        assert request.url.params["exclude_worldwide"] == "false"
 
 
 @pytest.mark.asyncio

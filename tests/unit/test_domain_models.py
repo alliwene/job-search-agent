@@ -8,7 +8,9 @@ from pydantic import ValidationError
 
 from job_notifier.domain.enums import (
     JobRecommendation,
+    LocationPolicy,
     NotificationStatus,
+    RemoteEligibilityScope,
     SearchRunStatus,
     TriggerType,
 )
@@ -17,6 +19,7 @@ from job_notifier.domain.models import (
     JobPosting,
     JobSearchSchedule,
     Notification,
+    RawJob,
     SearchPreferences,
     SearchRun,
 )
@@ -52,6 +55,46 @@ def test_search_preferences_validate_and_normalize_notification_email() -> None:
     assert SearchPreferences(notification_email="   ").notification_email is None
     with pytest.raises(ValidationError, match="notification_email"):
         SearchPreferences(notification_email="not-an-email")
+
+
+def test_search_preferences_normalize_explicit_geographic_eligibility() -> None:
+    preferences = SearchPreferences(
+        residence_country="ng",
+        preferred_countries=("ng", "ZA", "NG"),
+        work_authorization_countries=("ng",),
+        remote_work_countries=("ng",),
+        requires_visa_sponsorship=True,
+        willing_to_relocate=True,
+        location_policy=LocationPolicy.REQUIRE,
+    )
+
+    assert preferences.residence_country == "NG"
+    assert preferences.preferred_countries == ("NG", "ZA")
+    assert preferences.work_authorization_countries == ("NG",)
+    assert preferences.remote_work_countries == ("NG",)
+
+    with pytest.raises(ValidationError, match=r"at most 2|two-letter"):
+        SearchPreferences(residence_country="Nigeria")
+
+
+def test_remote_eligibility_requires_countries_only_for_restricted_scope() -> None:
+    values: dict[str, object] = {
+        "provider": "example",
+        "title": "Engineer",
+        "company_name": "Example",
+        "description": "Build systems",
+        "url": "https://example.test/job",
+    }
+    with pytest.raises(ValidationError, match="at least one country"):
+        RawJob.model_validate(
+            {
+                **values,
+                "remote_eligibility_scope": RemoteEligibilityScope.RESTRICTED,
+            }
+        )
+
+    with pytest.raises(ValidationError, match="require restricted"):
+        RawJob.model_validate({**values, "remote_eligible_countries": ("NG",)})
 
 
 def test_job_posting_validates_url_salary_and_timezone() -> None:

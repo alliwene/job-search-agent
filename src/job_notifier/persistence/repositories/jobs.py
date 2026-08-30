@@ -389,6 +389,11 @@ def _job_values(job: JobPosting) -> dict[str, object]:
         "country": job.country,
         "location": job.location,
         "remote_type": job.remote_type.value if job.remote_type else None,
+        "eligibility_data": {
+            "remote_eligibility_scope": job.remote_eligibility_scope.value,
+            "remote_eligible_countries": list(job.remote_eligible_countries),
+            "visa_sponsorship": job.visa_sponsorship.value,
+        },
         "description": job.description,
         "salary_min": job.salary_min,
         "salary_max": job.salary_max,
@@ -411,6 +416,19 @@ def _job_row(job: JobPosting) -> JobRow:
 
 
 def _job_domain(row: JobRow) -> JobPosting:
+    eligibility = row.eligibility_data or {}
+    remote_scope = eligibility.get("remote_eligibility_scope")
+    if not isinstance(remote_scope, str):
+        remote_scope = "unknown"
+    raw_countries = eligibility.get("remote_eligible_countries")
+    remote_countries = (
+        tuple(value for value in raw_countries if isinstance(value, str))
+        if isinstance(raw_countries, (list, tuple))
+        else ()
+    )
+    visa_sponsorship = eligibility.get("visa_sponsorship")
+    if not isinstance(visa_sponsorship, str):
+        visa_sponsorship = "unknown"
     return JobPosting(
         id=row.id,
         external_id=row.external_id,
@@ -421,6 +439,9 @@ def _job_domain(row: JobRow) -> JobPosting:
         country=row.country,
         location=row.location,
         remote_type=row.remote_type,
+        remote_eligibility_scope=remote_scope,
+        remote_eligible_countries=remote_countries,
+        visa_sponsorship=visa_sponsorship,
         description=row.description,
         salary_min=row.salary_min,
         salary_max=row.salary_max,

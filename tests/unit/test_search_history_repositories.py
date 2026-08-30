@@ -20,8 +20,10 @@ from job_notifier.domain.enums import (
     JobRecommendation,
     NotificationStatus,
     ProviderSearchStatus,
+    RemoteEligibilityScope,
     SearchRunStatus,
     TriggerType,
+    VisaSponsorship,
     WorkArrangement,
 )
 from job_notifier.domain.history import (
@@ -139,6 +141,9 @@ def _job(*, description: str, content_hash: str, discovered_at: datetime) -> Job
         country="GB",
         location="Remote",
         remote_type=WorkArrangement.REMOTE,
+        remote_eligibility_scope=RemoteEligibilityScope.RESTRICTED,
+        remote_eligible_countries=("NG", "GH"),
+        visa_sponsorship=VisaSponsorship.AVAILABLE,
         description=description,
         posted_at=discovered_at - timedelta(days=1),
         discovered_at=discovered_at,

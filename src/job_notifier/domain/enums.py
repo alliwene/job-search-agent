@@ -11,6 +11,29 @@ class WorkArrangement(StrEnum):
     ONSITE = "onsite"
 
 
+class LocationPolicy(StrEnum):
+    """Whether preferred countries influence ranking or are mandatory."""
+
+    PREFER = "prefer"
+    REQUIRE = "require"
+
+
+class RemoteEligibilityScope(StrEnum):
+    """How precisely a remote listing declares where a worker may be based."""
+
+    UNKNOWN = "unknown"
+    WORLDWIDE = "worldwide"
+    RESTRICTED = "restricted"
+
+
+class VisaSponsorship(StrEnum):
+    """Explicit visa-sponsorship evidence present in a job listing."""
+
+    UNKNOWN = "unknown"
+    AVAILABLE = "available"
+    UNAVAILABLE = "unavailable"
+
+
 class EmploymentType(StrEnum):
     """Supported employment relationships."""
 

@@ -146,6 +146,66 @@ class SearchSettings(EnvironmentSettings):
     """Global search bounds and external provider credentials."""
 
     serpapi_api_key: SecretStr | None = Field(default=None, validation_alias="SERPAPI_API_KEY")
+    serpapi_enabled: bool = Field(default=False, validation_alias="SERPAPI_ENABLED")
+    serpapi_country: str = Field(
+        default="NG",
+        min_length=2,
+        max_length=2,
+        validation_alias="SERPAPI_COUNTRY",
+    )
+    serpapi_location: str = Field(
+        default="Nigeria",
+        min_length=1,
+        max_length=200,
+        validation_alias="SERPAPI_LOCATION",
+    )
+    serpapi_language: str = Field(
+        default="en",
+        min_length=2,
+        max_length=2,
+        validation_alias="SERPAPI_LANGUAGE",
+    )
+    serpapi_priority: int = Field(default=50, ge=0, validation_alias="SERPAPI_PRIORITY")
+    serpapi_max_results: int = Field(
+        default=10,
+        ge=1,
+        le=10,
+        validation_alias="SERPAPI_MAX_RESULTS",
+    )
+    serpapi_max_response_bytes: int = Field(
+        default=5_000_000,
+        ge=1_000,
+        validation_alias="SERPAPI_MAX_RESPONSE_BYTES",
+    )
+    serpapi_minimum_interval_seconds: float = Field(
+        default=0.25,
+        ge=0,
+        validation_alias="SERPAPI_MINIMUM_INTERVAL_SECONDS",
+    )
+    himalayas_enabled: bool = Field(default=False, validation_alias="HIMALAYAS_ENABLED")
+    himalayas_country: str = Field(
+        default="NG",
+        min_length=2,
+        max_length=2,
+        validation_alias="HIMALAYAS_COUNTRY",
+    )
+    himalayas_priority: int = Field(default=75, ge=0, validation_alias="HIMALAYAS_PRIORITY")
+    himalayas_max_results: int = Field(
+        default=20,
+        ge=1,
+        le=20,
+        validation_alias="HIMALAYAS_MAX_RESULTS",
+    )
+    himalayas_max_response_bytes: int = Field(
+        default=5_000_000,
+        ge=1_000,
+        validation_alias="HIMALAYAS_MAX_RESPONSE_BYTES",
+    )
+    himalayas_minimum_interval_seconds: float = Field(
+        default=1.0,
+        ge=0,
+        validation_alias="HIMALAYAS_MINIMUM_INTERVAL_SECONDS",
+    )
     adzuna_app_id: SecretStr | None = Field(default=None, validation_alias="ADZUNA_APP_ID")
     adzuna_app_key: SecretStr | None = Field(default=None, validation_alias="ADZUNA_APP_KEY")
     adzuna_enabled: bool = Field(default=False, validation_alias="ADZUNA_ENABLED")
@@ -173,6 +233,12 @@ class SearchSettings(EnvironmentSettings):
         validation_alias="ADZUNA_MINIMUM_INTERVAL_SECONDS",
     )
     max_queries: int = Field(default=8, ge=1, le=50, validation_alias="MAX_SEARCH_QUERIES")
+    max_results_per_query: int = Field(
+        default=50,
+        ge=1,
+        le=500,
+        validation_alias="MAX_RESULTS_PER_QUERY",
+    )
     max_jobs_to_score: int = Field(
         default=30,
         ge=1,
@@ -213,12 +279,19 @@ class SearchSettings(EnvironmentSettings):
         validation_alias="DEFAULT_MINIMUM_SCORE",
     )
 
-    @field_validator("adzuna_country")
+    @field_validator("adzuna_country", "serpapi_country", "himalayas_country")
     @classmethod
-    def normalize_adzuna_country(cls, value: str) -> str:
+    def normalize_provider_country(cls, value: str) -> str:
         if not value.isalpha():
-            raise ValueError("ADZUNA_COUNTRY must be a two-letter country code")
+            raise ValueError("provider country must be a two-letter country code")
         return value.upper()
+
+    @field_validator("serpapi_language")
+    @classmethod
+    def normalize_serpapi_language(cls, value: str) -> str:
+        if not value.isalpha():
+            raise ValueError("SERPAPI_LANGUAGE must be a two-letter language code")
+        return value.casefold()
 
 
 class NotificationSettings(EnvironmentSettings):

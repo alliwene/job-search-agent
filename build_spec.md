@@ -471,6 +471,13 @@ class SearchPreferences(BaseModel):
     desired_industries: tuple[str, ...] = ()
 
     preferred_locations: tuple[str, ...] = ()
+    residence_country: str | None = None
+    preferred_countries: tuple[str, ...] = ()
+    work_authorization_countries: tuple[str, ...] = ()
+    remote_work_countries: tuple[str, ...] = ()
+    requires_visa_sponsorship: bool = False
+    willing_to_relocate: bool = False
+    location_policy: LocationPolicy = LocationPolicy.PREFER
     remote_preferences: tuple[WorkArrangement, ...] = ()
 
     minimum_salary: int | None = None
@@ -851,6 +858,7 @@ Implement provider registry:
 ```text
 AdzunaProvider
 SerpApiProvider
+HimalayasProvider
 CompanyCareerProvider
 FutureProvider
 ```
@@ -928,6 +936,9 @@ class JobPosting(BaseModel):
     location: str | None = None
 
     remote_type: WorkArrangement | None = None
+    remote_eligibility_scope: RemoteEligibilityScope = RemoteEligibilityScope.UNKNOWN
+    remote_eligible_countries: tuple[str, ...] = ()
+    visa_sponsorship: VisaSponsorship = VisaSponsorship.UNKNOWN
 
     description: str
 
@@ -994,6 +1005,10 @@ internship excluded
 contract role excluded
 salary definitely below minimum
 onsite when remote-only is mandatory
+remote role explicitly restricted away from the candidate's work country
+required country mismatch for an onsite/hybrid role
+relocation required when the candidate will not relocate
+visa sponsorship explicitly unavailable when the candidate requires it
 missing a mandatory keyword
 employment type not allowed
 ```
@@ -2889,6 +2904,22 @@ before additional capacity is required.
 
 Adzuna also provides a developer API with default usage limits, but its terms and commercial-use conditions must be reviewed before using it as the primary production provider.
 
+For Nigerian coverage, use complementary sources rather than treating one country index as
+complete:
+
+| Provider | Best use | Free access | Current paid entry point |
+|---|---|---:|---:|
+| SerpApi Google Jobs | Nigeria-local aggregation with `location=Nigeria`, `gl=ng` | 250 searches/month | $25/month for 1,000 searches |
+| Himalayas JSON API | Remote roles with explicit country/timezone restrictions | Free public API; no key; rate limited | Contact provider for high-volume use |
+| Jooble Nigeria REST API | Nigeria-specific Jooble index | 500 requests/key lifetime | Not publicly listed; request terms from Jooble |
+| OpenWeb Ninja Remote Jobs | Remote/hybrid roles and geographic eligibility signals | 200 requests/month | $25/month for 10,000 requests |
+
+The implemented default complement is SerpApi for Nigerian local discovery plus Himalayas for
+Nigeria-eligible/worldwide remote discovery. Each generated query invokes each enabled provider,
+so an eight-query weekly run consumes about 35 SerpApi searches per user/month. Keep paid providers
+behind hard monthly limits and do not enable overlapping Google Jobs aggregators simultaneously
+without measuring duplicate rate and marginal recall.
+
 Search-provider cost is likely to become a larger variable cost than the LLM at low frequency.
 
 ## 69.3 LangSmith tracing
@@ -3390,6 +3421,33 @@ A missing per-user destination performs no provider call and finalizes as partia
 Email addresses, API keys, provider response bodies, and job descriptions are absent from logs and traces.
 ```
 
+## Phase 12 — Nigerian and Geographic Eligibility Coverage
+
+Build:
+
+```text
+SerpApi Google Jobs adapter localized to Nigeria
+Himalayas remote-jobs adapter with country eligibility restrictions
+provider-specific enablement, limits, priorities, timeouts, and response bounds
+residence, preferred-country, work-authorization, relocation, and sponsorship preferences
+normalized remote eligibility and sponsorship evidence on canonical jobs
+deterministic rejection of definite geographic/work-authorization incompatibilities
+provider attribution in job digest email
+Railway and local provider configuration documentation
+```
+
+Acceptance:
+
+```text
+SerpApi queries use engine=google_jobs, gl=ng, and a Nigeria location by default.
+Himalayas queries include Nigeria-eligible and worldwide remote roles.
+A remote role restricted to countries excluding NG is rejected for a user working from NG.
+A worldwide remote role remains eligible for a user working from NG.
+Unknown eligibility never causes a hard rejection.
+An explicitly no-sponsorship role is rejected when sponsorship is required.
+Job eligibility evidence survives persistence and provider failures remain isolated.
+```
+
 ---
 
 # 74. Codex Working Rules
@@ -3532,7 +3590,7 @@ That separation should be maintained throughout the implementation.
 
 ---
 
-# 77. Pricing References Checked August 26, 2026
+# 77. Pricing References Checked August 30, 2026
 
 Pricing is time-sensitive. Recheck before purchasing services.
 
@@ -3541,6 +3599,11 @@ Pricing is time-sensitive. Recheck before purchasing services.
 - Railway cron documentation: https://docs.railway.com/cron-jobs
 - OpenAI API pricing: https://platform.openai.com/pricing
 - SerpApi pricing: https://serpapi.com/pricing
+- SerpApi Google Jobs API: https://serpapi.com/google-jobs-api
+- Himalayas remote jobs API: https://himalayas.app/docs/remote-jobs-api
+- Jooble Nigeria REST API registration: https://ng.jooble.org/api/about
+- Jooble REST API documentation: https://help.jooble.org/en/support/solutions/articles/60001448238-rest-api-documentation
+- OpenWeb Ninja Remote Jobs pricing: https://www.openwebninja.com/api/remote-jobs
 - SearchAPI pricing: https://www.searchapi.io/pricing
 - Adzuna API overview: https://developer.adzuna.com/overview
 - Adzuna API terms / default limits: https://developer.adzuna.com/docs/terms_of_service

@@ -4,7 +4,12 @@ from datetime import UTC, datetime
 
 import pytest
 
-from job_notifier.domain.enums import EmploymentType, WorkArrangement
+from job_notifier.domain.enums import (
+    EmploymentType,
+    RemoteEligibilityScope,
+    VisaSponsorship,
+    WorkArrangement,
+)
 from job_notifier.domain.models import RawJob
 from job_notifier.search.exceptions import JobNormalizationError
 from job_notifier.search.fingerprinting import job_fingerprint
@@ -35,6 +40,8 @@ def _raw_job(**updates: object) -> RawJob:
         "salary_max": 190_000,
         "salary_currency": "usd",
         "employment_type": EmploymentType.FULL_TIME,
+        "remote_eligibility_scope": RemoteEligibilityScope.RESTRICTED,
+        "remote_eligible_countries": ("NG",),
         "posted_at": _NOW,
     }
     values.update(updates)
@@ -84,11 +91,30 @@ def test_normalizer_creates_stable_identity_and_material_content_hash() -> None:
     assert first.company_name == "Example Corp"
     assert first.location == "Remote, Lagos"
     assert first.remote_type is WorkArrangement.REMOTE
+    assert first.remote_eligibility_scope is RemoteEligibilityScope.RESTRICTED
+    assert first.remote_eligible_countries == ("NG",)
     assert first.salary_currency == "USD"
     assert first.content_hash == repeated.content_hash
     assert changed.id == first.id
     assert changed.content_hash != first.content_hash
     assert job_fingerprint(first) == job_fingerprint(repeated)
+
+
+@pytest.mark.parametrize(
+    ("description", "expected"),
+    [
+        ("We do not provide visa sponsorship.", VisaSponsorship.UNAVAILABLE),
+        ("Visa sponsorship is available for this role.", VisaSponsorship.AVAILABLE),
+        ("International applicants may apply.", VisaSponsorship.UNKNOWN),
+    ],
+)
+def test_normalizer_classifies_only_explicit_sponsorship_language(
+    description: str,
+    expected: VisaSponsorship,
+) -> None:
+    job = JobNormalizer(clock=lambda: _NOW).normalize(_raw_job(description=description))
+
+    assert job.visa_sponsorship is expected
 
 
 def test_normalizer_requires_an_aware_discovery_clock() -> None:

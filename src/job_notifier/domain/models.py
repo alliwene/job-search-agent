@@ -11,10 +11,13 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue, field_validator, m
 
 from job_notifier.domain.enums import (
     EmploymentType,
+    LocationPolicy,
     NotificationStatus,
     ProfileSourceType,
+    RemoteEligibilityScope,
     SearchRunStatus,
     TriggerType,
+    VisaSponsorship,
     WorkArrangement,
 )
 from job_notifier.domain.scheduling import normalize_cron_expression
@@ -33,6 +36,24 @@ def _unique_text(values: tuple[str, ...]) -> tuple[str, ...]:
             seen.add(key)
             result.append(value)
     return tuple(result)
+
+
+def _normalize_country_codes(values: tuple[str, ...]) -> tuple[str, ...]:
+    countries = tuple(country.upper() for country in values)
+    if any(len(country) != 2 or not country.isalpha() for country in countries):
+        raise ValueError("countries must contain two-letter country codes")
+    return _unique_text(countries)
+
+
+def _validate_remote_eligibility(
+    *,
+    scope: RemoteEligibilityScope,
+    countries: tuple[str, ...],
+) -> None:
+    if scope is RemoteEligibilityScope.RESTRICTED and not countries:
+        raise ValueError("restricted remote eligibility requires at least one country")
+    if scope is not RemoteEligibilityScope.RESTRICTED and countries:
+        raise ValueError("remote eligible countries require restricted remote eligibility")
 
 
 def _require_aware(value: datetime | None, field_name: str) -> datetime | None:
@@ -251,6 +272,13 @@ class SearchPreferences(DomainModel):
     desired_seniority: tuple[str, ...] = ()
     desired_industries: tuple[str, ...] = ()
     preferred_locations: tuple[str, ...] = ()
+    residence_country: str | None = Field(default=None, min_length=2, max_length=2)
+    preferred_countries: tuple[str, ...] = ()
+    work_authorization_countries: tuple[str, ...] = ()
+    remote_work_countries: tuple[str, ...] = ()
+    requires_visa_sponsorship: bool = False
+    willing_to_relocate: bool = False
+    location_policy: LocationPolicy = LocationPolicy.PREFER
     remote_preferences: tuple[WorkArrangement, ...] = ()
     minimum_salary: int | None = Field(default=None, ge=0)
     salary_currency: str | None = Field(default=None, min_length=3, max_length=3)
@@ -294,13 +322,22 @@ class SearchPreferences(DomainModel):
     def normalize_notification_email(cls, value: str | None) -> str | None:
         return _normalize_email_address(value)
 
-    @field_validator("excluded_countries")
+    @field_validator(
+        "preferred_countries",
+        "work_authorization_countries",
+        "remote_work_countries",
+        "excluded_countries",
+    )
     @classmethod
     def normalize_countries(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        countries = tuple(country.upper() for country in value)
-        if any(len(country) != 2 or not country.isalpha() for country in countries):
-            raise ValueError("excluded_countries must contain two-letter country codes")
-        return _unique_text(countries)
+        return _normalize_country_codes(value)
+
+    @field_validator("residence_country")
+    @classmethod
+    def normalize_residence_country(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        return _normalize_country_codes((value,))[0]
 
     @model_validator(mode="after")
     def validate_salary(self) -> "SearchPreferences":
@@ -393,6 +430,9 @@ class RawJob(DomainModel):
     country: str | None = Field(default=None, min_length=2, max_length=2)
     location: str | None = None
     remote_type: WorkArrangement | None = None
+    remote_eligibility_scope: RemoteEligibilityScope = RemoteEligibilityScope.UNKNOWN
+    remote_eligible_countries: tuple[str, ...] = ()
+    visa_sponsorship: VisaSponsorship = VisaSponsorship.UNKNOWN
     description: str = Field(min_length=1)
     url: str = Field(min_length=1)
     salary_min: int | None = Field(default=None, ge=0)
@@ -427,6 +467,11 @@ class RawJob(DomainModel):
             raise ValueError("country must be a two-letter country code")
         return value.upper() if value else value
 
+    @field_validator("remote_eligible_countries")
+    @classmethod
+    def normalize_remote_eligible_countries(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _normalize_country_codes(value)
+
     @model_validator(mode="after")
     def validate_salary(self) -> "RawJob":
         if (
@@ -439,6 +484,10 @@ class RawJob(DomainModel):
             self.salary_min is not None or self.salary_max is not None
         ) and not self.salary_currency:
             raise ValueError("salary_currency is required when a salary bound is set")
+        _validate_remote_eligibility(
+            scope=self.remote_eligibility_scope,
+            countries=self.remote_eligible_countries,
+        )
         return self
 
 
@@ -454,6 +503,9 @@ class JobPosting(DomainModel):
     country: str | None = Field(default=None, min_length=2, max_length=2)
     location: str | None = None
     remote_type: WorkArrangement | None = None
+    remote_eligibility_scope: RemoteEligibilityScope = RemoteEligibilityScope.UNKNOWN
+    remote_eligible_countries: tuple[str, ...] = ()
+    visa_sponsorship: VisaSponsorship = VisaSponsorship.UNKNOWN
     description: str = Field(min_length=1)
     salary_min: int | None = Field(default=None, ge=0)
     salary_max: int | None = Field(default=None, ge=0)
@@ -491,6 +543,11 @@ class JobPosting(DomainModel):
             raise ValueError("country must be a two-letter country code")
         return value.upper() if value else value
 
+    @field_validator("remote_eligible_countries")
+    @classmethod
+    def normalize_remote_eligible_countries(cls, value: tuple[str, ...]) -> tuple[str, ...]:
+        return _normalize_country_codes(value)
+
     @model_validator(mode="after")
     def validate_salary(self) -> "JobPosting":
         if (
@@ -503,6 +560,10 @@ class JobPosting(DomainModel):
             self.salary_min is not None or self.salary_max is not None
         ) and not self.salary_currency:
             raise ValueError("salary_currency is required when a salary bound is set")
+        _validate_remote_eligibility(
+            scope=self.remote_eligibility_scope,
+            countries=self.remote_eligible_countries,
+        )
         return self
 
 

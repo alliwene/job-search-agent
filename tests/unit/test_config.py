@@ -91,10 +91,16 @@ def test_llm_settings_reject_invalid_compatible_api_base() -> None:
 def test_search_provider_settings_normalize_country_and_validate_rate_policy() -> None:
     settings = SearchSettings(
         adzuna_country="us",
+        serpapi_country="ng",
+        himalayas_country="za",
+        serpapi_language="EN",
         adzuna_minimum_interval_seconds=0.5,
     )
 
     assert settings.adzuna_country == "US"
+    assert settings.serpapi_country == "NG"
+    assert settings.himalayas_country == "ZA"
+    assert settings.serpapi_language == "en"
     assert settings.adzuna_minimum_interval_seconds == 0.5
 
     with pytest.raises(ValidationError, match="adzuna_country"):

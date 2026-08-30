@@ -42,6 +42,7 @@ def _render_job_card(item: ScoredJob, *, rank: int) -> str:
     metadata = " · ".join(
         escape(value)
         for value in (
+            f"Source: {_source_name(job.source)}",
             job.location,
             job.remote_type.value.replace("_", " ").title() if job.remote_type else None,
             _salary(job),
@@ -90,3 +91,12 @@ def _salary(job: JobPosting) -> str | None:
     if job.salary_max is not None:
         return f"Up to {currency} {job.salary_max:,}"
     return None
+
+
+def _source_name(source: str) -> str:
+    names = {
+        "adzuna": "Adzuna",
+        "himalayas": "Himalayas",
+        "serpapi": "Google Jobs via SerpApi",
+    }
+    return names.get(source.casefold(), source.replace("_", " ").title())

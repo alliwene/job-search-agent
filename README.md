@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 11.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 12.
 
 ## Phase 1 capabilities
 
@@ -100,7 +100,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Root metadata carries only IDs, versions, environment, graph/configuration versions, and trigger
   type; tags are deliberately low-cardinality and exclude names and email addresses.
 - Privacy-safe child spans cover structured query generation, profile extraction, semantic scoring,
-  per-job scoring tasks, Adzuna searches, bounded website fetches, and notification delivery.
+  per-job scoring tasks, provider searches, bounded website fetches, and notification delivery.
 - OpenAI input, output, cached, and reasoning token counts are attached to LLM spans without
   retaining prompts, CV content, job descriptions, model narratives, or personal-site content.
 - LangSmith client-level input and output hiding is enabled by default as a second privacy boundary,
@@ -178,6 +178,21 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - API manual runs and Railway scheduled runs automatically receive the same email coordinator when
   `EMAIL_ENABLED=true`.
 
+## Phase 12 capabilities
+
+- SerpApi Google Jobs discovery is localized to Nigeria and bounded to one ten-result page per
+  generated query, preserving the free-tier cost model.
+- The free Himalayas JSON API adds Nigeria-eligible and worldwide remote roles with explicit
+  country restrictions and source attribution.
+- Search preferences explicitly model residence, preferred countries, work authorization, remote
+  work countries, sponsorship needs, relocation willingness, and whether location is preferred or
+  mandatory.
+- Canonical jobs persist normalized remote-country restrictions and conservative sponsorship
+  evidence; immutable observations retain the exact evidence seen on each run.
+- Deterministic filters reject only definite geographic, relocation, authorization, or sponsorship
+  incompatibilities before semantic scoring. Missing evidence remains unknown rather than being
+  treated as rejection evidence.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
@@ -202,7 +217,37 @@ configured as `auto`. The selected upstream must support the Responses API and S
 The adapters disable provider-side response storage for these requests. Override `OPENAI_BASE_URL`
 and the logical model variables to use a different compatible provider.
 
-To enable the initial search provider, register for Adzuna API credentials and set:
+For Nigerian local jobs, create a SerpApi account and enable its Google Jobs adapter:
+
+```dotenv
+SERPAPI_ENABLED=true
+SERPAPI_API_KEY=your-serpapi-key
+SERPAPI_COUNTRY=NG
+SERPAPI_LOCATION=Nigeria
+SERPAPI_LANGUAGE=en
+SERPAPI_MAX_RESULTS=10
+```
+
+SerpApi currently includes 250 searches/month on its free plan. One eight-query weekly schedule
+uses approximately 35 searches/month, so the free plan supports roughly seven users at that query
+frequency. Each successful API call consumes one search regardless of the number of returned jobs;
+the adapter intentionally fetches only the first ten-result Google Jobs page.
+
+For remote roles, Himalayas exposes a free public API with structured country restrictions and no
+API key. Enable it with:
+
+```dotenv
+HIMALAYAS_ENABLED=true
+HIMALAYAS_COUNTRY=NG
+HIMALAYAS_MAX_RESULTS=20
+```
+
+The country filter includes roles that permit workers in Nigeria and worldwide roles. The feed is
+cached for 24 hours and rate limited, so it should not be polled more than daily. Job links and email
+digests retain visible Himalayas attribution.
+
+Adzuna remains available as an additional supported-market provider. Register for Adzuna API
+credentials and set:
 
 ```dotenv
 ADZUNA_ENABLED=true
@@ -212,7 +257,33 @@ ADZUNA_COUNTRY=GB
 ```
 
 Provider result limits, priority, request timeout, and minimum call interval are configured through
-the remaining search variables in `.env.example`.
+the remaining search variables in `.env.example`. Provider calls are failure-isolated and results
+are deduplicated across sources. Do not enable multiple paid Google Jobs aggregators until their
+incremental recall justifies the duplicate traffic.
+
+Configure geographic eligibility explicitly through `PUT /me/preferences`. For a Nigerian user
+who wants Nigeria-local roles and remote roles that can be performed from Nigeria:
+
+```json
+{
+  "desired_titles": ["Platform Engineer"],
+  "preferred_locations": ["Lagos", "Remote"],
+  "residence_country": "NG",
+  "preferred_countries": ["NG"],
+  "work_authorization_countries": ["NG"],
+  "remote_work_countries": ["NG"],
+  "requires_visa_sponsorship": false,
+  "willing_to_relocate": false,
+  "location_policy": "prefer",
+  "minimum_match_score": 75,
+  "notification_email": "you@example.com"
+}
+```
+
+Use `location_policy="require"` only when jobs outside `preferred_countries` must be rejected.
+Definite incompatibilities—such as a remote listing restricted to countries that exclude Nigeria,
+or explicit no-sponsorship language when sponsorship is required—are rejected before LLM scoring.
+Unknown eligibility remains eligible for semantic scoring instead of being guessed.
 
 For semantic job scoring, the component weights in `.env.example` must total 100.
 `MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound model

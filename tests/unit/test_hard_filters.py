@@ -5,7 +5,13 @@ from uuid import UUID
 
 import pytest
 
-from job_notifier.domain.enums import EmploymentType, WorkArrangement
+from job_notifier.domain.enums import (
+    EmploymentType,
+    LocationPolicy,
+    RemoteEligibilityScope,
+    VisaSponsorship,
+    WorkArrangement,
+)
 from job_notifier.domain.models import JobPosting, SearchPreferences
 from job_notifier.scoring.exceptions import ScoringConfigurationError
 from job_notifier.scoring.filtering import FilterReason, HardFilter
@@ -69,7 +75,18 @@ def test_hard_filter_returns_every_applicable_reason_in_policy_order() -> None:
     result = HardFilter(clock=lambda: _NOW).evaluate(job, preferences)
 
     assert result.accepted is False
-    assert result.reasons == tuple(reason.value for reason in FilterReason)
+    assert result.reasons == (
+        FilterReason.JOB_TOO_OLD.value,
+        FilterReason.COUNTRY_EXCLUDED.value,
+        FilterReason.COMPANY_EXCLUDED.value,
+        FilterReason.TITLE_EXCLUDED.value,
+        FilterReason.KEYWORD_EXCLUDED.value,
+        FilterReason.EMPLOYMENT_TYPE_NOT_ALLOWED.value,
+        FilterReason.SALARY_BELOW_MINIMUM.value,
+        FilterReason.WORK_ARRANGEMENT_NOT_ALLOWED.value,
+        FilterReason.REQUIRED_SKILL_MISSING.value,
+        FilterReason.REQUIRED_KEYWORD_MISSING.value,
+    )
 
 
 def test_hard_filter_accepts_complete_match() -> None:
@@ -106,6 +123,56 @@ def test_unknown_values_do_not_trigger_rules_that_require_definite_evidence() ->
     )
 
     assert HardFilter(clock=lambda: _NOW).evaluate(job, preferences).accepted is True
+
+
+def test_remote_country_restriction_rejects_worker_based_in_nigeria() -> None:
+    job = _job(
+        remote_eligibility_scope=RemoteEligibilityScope.RESTRICTED,
+        remote_eligible_countries=("US", "CA"),
+    )
+    preferences = SearchPreferences(
+        residence_country="NG",
+        remote_work_countries=("NG",),
+    )
+
+    result = HardFilter(clock=lambda: _NOW).evaluate(job, preferences)
+
+    assert result.reasons == (FilterReason.REMOTE_LOCATION_INELIGIBLE.value,)
+
+
+def test_worldwide_remote_job_accepts_worker_based_in_nigeria() -> None:
+    job = _job(remote_eligibility_scope=RemoteEligibilityScope.WORLDWIDE)
+    preferences = SearchPreferences(
+        residence_country="NG",
+        remote_work_countries=("NG",),
+    )
+
+    assert HardFilter(clock=lambda: _NOW).evaluate(job, preferences).accepted is True
+
+
+def test_required_location_relocation_and_sponsorship_use_only_explicit_evidence() -> None:
+    job = _job(
+        country="US",
+        remote_type=WorkArrangement.ONSITE,
+        visa_sponsorship=VisaSponsorship.UNAVAILABLE,
+    )
+    preferences = SearchPreferences(
+        residence_country="NG",
+        preferred_countries=("NG",),
+        work_authorization_countries=("NG",),
+        requires_visa_sponsorship=True,
+        willing_to_relocate=False,
+        location_policy=LocationPolicy.REQUIRE,
+    )
+
+    result = HardFilter(clock=lambda: _NOW).evaluate(job, preferences)
+
+    assert result.reasons == (
+        FilterReason.PREFERRED_COUNTRY_REQUIRED.value,
+        FilterReason.RELOCATION_NOT_ALLOWED.value,
+        FilterReason.VISA_SPONSORSHIP_UNAVAILABLE.value,
+        FilterReason.WORK_AUTHORIZATION_UNAVAILABLE.value,
+    )
 
 
 def test_job_at_exact_age_boundary_is_accepted() -> None:

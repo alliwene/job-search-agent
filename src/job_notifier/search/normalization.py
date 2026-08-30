@@ -9,7 +9,7 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid5
 
-from job_notifier.domain.enums import WorkArrangement
+from job_notifier.domain.enums import VisaSponsorship, WorkArrangement
 from job_notifier.domain.models import JobPosting, RawJob
 from job_notifier.search.exceptions import JobNormalizationError
 from job_notifier.search.fingerprinting import canonical_job_key, job_content_hash
@@ -35,6 +35,21 @@ _TRACKING_PARAMETERS = {
 }
 _REMOTE_TERMS = ("remote", "work from home", "home-based", "telecommute")
 _ONSITE_TERMS = ("on-site", "onsite", "on site")
+_SPONSORSHIP_UNAVAILABLE = (
+    re.compile(r"\bno (?:visa |employment )?sponsorship\b", re.IGNORECASE),
+    re.compile(
+        r"\b(?:do(?:es)? not|will not|unable to) "
+        r"(?:offer |provide )?(?:visa )?sponsorship\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\bwithout (?:the need for )?(?:visa )?sponsorship\b", re.IGNORECASE),
+)
+_SPONSORSHIP_AVAILABLE = (
+    re.compile(r"\b(?:visa )?sponsorship (?:is )?(?:available|provided|offered)\b", re.IGNORECASE),
+    re.compile(r"\b(?:offer|provide) visa sponsorship\b", re.IGNORECASE),
+    re.compile(r"\bopen to sponsorship\b", re.IGNORECASE),
+    re.compile(r"\bsponsor(?:ing)? (?:work )?visas\b", re.IGNORECASE),
+)
 
 
 class _TextExtractor(HTMLParser):
@@ -85,6 +100,9 @@ class JobNormalizer:
             location=location,
             description=description,
         )
+        visa_sponsorship = raw_job.visa_sponsorship
+        if visa_sponsorship is VisaSponsorship.UNKNOWN:
+            visa_sponsorship = infer_visa_sponsorship(description)
         content_hash = job_content_hash(
             title=title,
             company_name=company_name,
@@ -97,6 +115,9 @@ class JobNormalizer:
             employment_type=(
                 raw_job.employment_type.value if raw_job.employment_type is not None else None
             ),
+            remote_eligibility_scope=raw_job.remote_eligibility_scope.value,
+            remote_eligible_countries=raw_job.remote_eligible_countries,
+            visa_sponsorship=visa_sponsorship.value,
         )
         key = canonical_job_key(
             source=raw_job.provider,
@@ -116,6 +137,9 @@ class JobNormalizer:
             country=raw_job.country,
             location=location,
             remote_type=remote_type,
+            remote_eligibility_scope=raw_job.remote_eligibility_scope,
+            remote_eligible_countries=raw_job.remote_eligible_countries,
+            visa_sponsorship=visa_sponsorship,
             description=description,
             salary_min=raw_job.salary_min,
             salary_max=raw_job.salary_max,
@@ -223,6 +247,15 @@ def infer_work_arrangement(
     if any(term in evidence for term in _ONSITE_TERMS):
         return WorkArrangement.ONSITE
     return None
+
+
+def infer_visa_sponsorship(description: str) -> VisaSponsorship:
+    """Classify only unambiguous sponsorship wording; leave all other text unknown."""
+    if any(pattern.search(description) for pattern in _SPONSORSHIP_UNAVAILABLE):
+        return VisaSponsorship.UNAVAILABLE
+    if any(pattern.search(description) for pattern in _SPONSORSHIP_AVAILABLE):
+        return VisaSponsorship.AVAILABLE
+    return VisaSponsorship.UNKNOWN
 
 
 def _is_tracking_parameter(key: str) -> bool:

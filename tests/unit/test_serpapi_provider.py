@@ -1,0 +1,117 @@
+"""Adapter-specific SerpApi behavior and failure classification."""
+
+from datetime import UTC, datetime
+from uuid import UUID
+
+import httpx
+import pytest
+
+from job_notifier.config import SearchSettings, Settings
+from job_notifier.domain.enums import EmploymentType, WorkArrangement
+from job_notifier.domain.models import JobSearchRequest, SearchQuery
+from job_notifier.search.exceptions import (
+    ProviderConfigurationError,
+    ProviderResponseError,
+    ProviderTimeoutError,
+)
+from job_notifier.search.factory import create_job_search_service
+from job_notifier.search.providers.serpapi import SerpApiProvider
+
+_NOW = datetime(2026, 8, 30, 12, 0, tzinfo=UTC)
+
+
+def _request() -> JobSearchRequest:
+    return JobSearchRequest(
+        user_id=UUID(int=1),
+        search_run_id=UUID(int=2),
+        query=SearchQuery(
+            query_id=UUID(int=3),
+            terms="Python Engineer",
+            target_title="Python Engineer",
+            remote_only=True,
+            rationale="Explicit desired role.",
+        ),
+        country="NG",
+    )
+
+
+@pytest.mark.asyncio
+async def test_serpapi_translates_remote_job_and_relative_posted_time() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(
+            200,
+            json={
+                "jobs_results": [
+                    {
+                        "job_id": "job-1",
+                        "title": "Python Engineer",
+                        "company_name": "Lagos Tech",
+                        "location": "Lagos, Nigeria",
+                        "description": "Remote Python role.",
+                        "apply_options": [
+                            {
+                                "title": "Employer",
+                                "link": "https://jobs.example.test/job-1",
+                            }
+                        ],
+                        "detected_extensions": {
+                            "posted_at": "2 days ago",
+                            "schedule_type": "Full-time",
+                            "work_from_home": True,
+                        },
+                    }
+                ]
+            },
+        )
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        jobs = await SerpApiProvider(
+            client=client,
+            api_key="secret",
+            clock=lambda: _NOW,
+        ).search(_request())
+
+    assert requests[0].url.params["q"] == "Python Engineer remote"
+    assert requests[0].url.params["location"] == "Nigeria"
+    assert jobs[0].country == "NG"
+    assert jobs[0].remote_type is WorkArrangement.REMOTE
+    assert jobs[0].employment_type is EmploymentType.FULL_TIME
+    assert jobs[0].posted_at == datetime(2026, 8, 28, 12, 0, tzinfo=UTC)
+
+
+@pytest.mark.asyncio
+async def test_serpapi_requires_key_and_classifies_timeout_and_api_error() -> None:
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200))
+    ) as client:
+        with pytest.raises(ProviderConfigurationError, match="key"):
+            SerpApiProvider(client=client, api_key="")
+
+    def timeout(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("slow", request=request)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(timeout)) as client:
+        provider = SerpApiProvider(client=client, api_key="private-key")
+        with pytest.raises(ProviderTimeoutError) as captured:
+            await provider.search(_request())
+        assert "private" not in str(captured.value)
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"error": "bad key"}))
+    ) as client:
+        provider = SerpApiProvider(client=client, api_key="private-key")
+        with pytest.raises(ProviderResponseError, match="API error"):
+            await provider.search(_request())
+
+
+@pytest.mark.asyncio
+async def test_search_factory_requires_only_credentials_for_enabled_providers() -> None:
+    with pytest.raises(ProviderConfigurationError, match="SERPAPI_API_KEY"):
+        async with create_job_search_service(Settings(search=SearchSettings(serpapi_enabled=True))):
+            pytest.fail("factory must reject a missing SerpApi key")
+
+    async with create_job_search_service(Settings(search=SearchSettings(himalayas_enabled=True))):
+        pass

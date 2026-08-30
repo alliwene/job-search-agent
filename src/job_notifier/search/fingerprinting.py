@@ -28,6 +28,9 @@ def job_content_hash(
     salary_max: int | None,
     salary_currency: str | None,
     employment_type: str | None,
+    remote_eligibility_scope: str,
+    remote_eligible_countries: tuple[str, ...],
+    visa_sponsorship: str,
 ) -> str:
     """Fingerprint normalized material listing content."""
     payload = {
@@ -36,10 +39,13 @@ def job_content_hash(
         "description": description,
         "employment_type": employment_type,
         "location": location,
+        "remote_eligibility_scope": remote_eligibility_scope,
+        "remote_eligible_countries": remote_eligible_countries,
         "salary_currency": salary_currency,
         "salary_max": salary_max,
         "salary_min": salary_min,
         "title": title,
+        "visa_sponsorship": visa_sponsorship,
     }
     return stable_hash(
         json.dumps(payload, ensure_ascii=False, separators=(",", ":"), sort_keys=True)

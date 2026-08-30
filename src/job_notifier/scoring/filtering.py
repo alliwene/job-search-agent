@@ -6,6 +6,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 
+from job_notifier.domain.enums import (
+    LocationPolicy,
+    RemoteEligibilityScope,
+    VisaSponsorship,
+    WorkArrangement,
+)
 from job_notifier.domain.models import JobPosting, SearchPreferences
 from job_notifier.domain.scoring import FilterResult
 from job_notifier.scoring.exceptions import ScoringConfigurationError
@@ -25,6 +31,11 @@ class FilterReason(StrEnum):
     EMPLOYMENT_TYPE_NOT_ALLOWED = "employment_type_not_allowed"
     SALARY_BELOW_MINIMUM = "salary_below_minimum"
     WORK_ARRANGEMENT_NOT_ALLOWED = "work_arrangement_not_allowed"
+    REMOTE_LOCATION_INELIGIBLE = "remote_location_ineligible"
+    PREFERRED_COUNTRY_REQUIRED = "preferred_country_required"
+    RELOCATION_NOT_ALLOWED = "relocation_not_allowed"
+    VISA_SPONSORSHIP_UNAVAILABLE = "visa_sponsorship_unavailable"
+    WORK_AUTHORIZATION_UNAVAILABLE = "work_authorization_unavailable"
     REQUIRED_SKILL_MISSING = "required_skill_missing"
     REQUIRED_KEYWORD_MISSING = "required_keyword_missing"
 
@@ -80,6 +91,51 @@ class HardFilter:
 
         if preferences.remote_preferences and job.remote_type not in preferences.remote_preferences:
             reasons.append(FilterReason.WORK_ARRANGEMENT_NOT_ALLOWED.value)
+
+        candidate_remote_countries = set(preferences.remote_work_countries)
+        if not candidate_remote_countries and preferences.residence_country:
+            candidate_remote_countries.add(preferences.residence_country)
+        if (
+            job.remote_type is WorkArrangement.REMOTE
+            and job.remote_eligibility_scope is RemoteEligibilityScope.RESTRICTED
+            and candidate_remote_countries
+            and candidate_remote_countries.isdisjoint(job.remote_eligible_countries)
+        ):
+            reasons.append(FilterReason.REMOTE_LOCATION_INELIGIBLE.value)
+
+        non_remote = job.remote_type in {WorkArrangement.HYBRID, WorkArrangement.ONSITE}
+        if (
+            non_remote
+            and preferences.location_policy is LocationPolicy.REQUIRE
+            and preferences.preferred_countries
+            and job.country is not None
+            and job.country not in preferences.preferred_countries
+        ):
+            reasons.append(FilterReason.PREFERRED_COUNTRY_REQUIRED.value)
+
+        if (
+            non_remote
+            and not preferences.willing_to_relocate
+            and preferences.residence_country is not None
+            and job.country is not None
+            and job.country != preferences.residence_country
+        ):
+            reasons.append(FilterReason.RELOCATION_NOT_ALLOWED.value)
+
+        if (
+            preferences.requires_visa_sponsorship
+            and job.visa_sponsorship is VisaSponsorship.UNAVAILABLE
+        ):
+            reasons.append(FilterReason.VISA_SPONSORSHIP_UNAVAILABLE.value)
+
+        if (
+            non_remote
+            and preferences.work_authorization_countries
+            and job.country is not None
+            and job.country not in preferences.work_authorization_countries
+            and job.visa_sponsorship is VisaSponsorship.UNAVAILABLE
+        ):
+            reasons.append(FilterReason.WORK_AUTHORIZATION_UNAVAILABLE.value)
 
         role_evidence = " ".join((job.title, job.description))
         if any(
