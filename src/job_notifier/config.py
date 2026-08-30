@@ -121,6 +121,10 @@ class LangSmithSettings(EnvironmentSettings):
     )
     hide_inputs: bool = Field(default=False, validation_alias="LANGSMITH_HIDE_INPUTS")
     hide_outputs: bool = Field(default=False, validation_alias="LANGSMITH_HIDE_OUTPUTS")
+    include_search_content: bool = Field(
+        default=False,
+        validation_alias="LANGSMITH_INCLUDE_SEARCH_CONTENT",
+    )
     timeout_seconds: float = Field(
         default=10.0,
         gt=0,
@@ -181,6 +185,11 @@ class SearchSettings(EnvironmentSettings):
         default=0.25,
         ge=0,
         validation_alias="SERPAPI_MINIMUM_INTERVAL_SECONDS",
+    )
+    serpapi_timeout_seconds: float = Field(
+        default=60.0,
+        gt=0,
+        validation_alias="SERPAPI_TIMEOUT_SECONDS",
     )
     himalayas_enabled: bool = Field(default=False, validation_alias="HIMALAYAS_ENABLED")
     himalayas_country: str = Field(

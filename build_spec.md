@@ -3364,8 +3364,11 @@ Trace inputs and outputs must use explicit privacy projections. With safe payloa
 enabled, website ingestion traces may include the canonical source URL only after credentials,
 query parameters, and fragments have been removed, along with bounded status/count/version data
 and controlled error reasons. Never export fetched page text, CV content, LLM prompts/responses,
-job descriptions, or unmarked graph state. Operators may still fully suppress projected inputs or
-outputs through the LangSmith hide settings.
+job descriptions, or unmarked graph state. Provider traces must expose controlled timeout,
+request, and response error classifications. `LANGSMITH_INCLUDE_SEARCH_CONTENT=true` may opt the
+deployment into tracing generated search terms and bounded job summaries containing title,
+company, location, source, and sanitized URL; raw payloads and descriptions remain excluded.
+Operators may still fully suppress projected inputs or outputs through the LangSmith hide settings.
 
 ## Phase 8 — Scheduling
 

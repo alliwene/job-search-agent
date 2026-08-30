@@ -107,6 +107,9 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   LangGraph state is dropped at the client boundary, while non-live tests forcibly disable trace
   export. Website traces include the canonical URL without credentials, query parameters, or
   fragments and never include fetched page text.
+- Provider spans include classified timeout, request, and response failures. Search text and
+  bounded job summaries (title, company, location, source, and sanitized URL) can be enabled with
+  `LANGSMITH_INCLUDE_SEARCH_CONTENT=true`; descriptions and raw provider payloads remain excluded.
 - Profile-extraction failures expose a privacy-safe category, origin, exception class, model,
   retryability flag, and controlled detail in LangSmith. Raw provider messages and invalid model
   output remain excluded. Structured-output failures return `502`, transient provider failures
@@ -245,12 +248,16 @@ SERPAPI_COUNTRY=NG
 SERPAPI_LOCATION=Nigeria
 SERPAPI_LANGUAGE=en
 SERPAPI_MAX_RESULTS=10
+SERPAPI_TIMEOUT_SECONDS=60
 ```
 
 SerpApi currently includes 250 searches/month on its free plan. One eight-query weekly schedule
 uses approximately 35 searches/month, so the free plan supports roughly seven users at that query
 frequency. Each successful API call consumes one search regardless of the number of returned jobs;
-the adapter intentionally fetches only the first ten-result Google Jobs page.
+the adapter intentionally fetches only the first ten-result Google Jobs page. The dedicated
+60-second timeout allows Google Jobs searches to finish without raising the timeout for faster
+providers. Incomplete individual listings are skipped rather than rejecting a response that also
+contains usable jobs.
 
 For remote roles, Himalayas exposes a free public API with structured country restrictions and no
 API key. Enable it with the following fallback country:
@@ -362,6 +369,7 @@ LANGSMITH_PROJECT=job-notifier-dev
 LANGSMITH_ENDPOINT=https://api.smith.langchain.com
 LANGSMITH_HIDE_INPUTS=false
 LANGSMITH_HIDE_OUTPUTS=false
+LANGSMITH_INCLUDE_SEARCH_CONTENT=false
 # Only required when the API key can access more than one workspace:
 LANGSMITH_WORKSPACE_ID=
 ```
@@ -373,6 +381,11 @@ text, fetched page text, LLM prompts/responses, website credentials, query param
 and unmarked LangGraph state are still removed. Set either flag to `true` only when that entire
 payload direction must be empty; doing so also hides the safe projections and makes traces less
 useful for diagnosis.
+
+Set `LANGSMITH_INCLUDE_SEARCH_CONTENT=true` to include generated search text and bounded job
+summaries in each provider span. This applies to every traced user in that service, so enable it
+only when the LangSmith project has appropriate access controls. Full descriptions, raw provider
+payloads, URL query parameters, and fragments are still excluded.
 
 Set `DATABASE_URL` in `.env`, create the database, then apply the schema:
 
@@ -644,6 +657,10 @@ The repository contains current Railway Infrastructure as Code in `.railway/rail
   and `/health/ready` as its traffic health check;
 - `job-notifier-dispatcher`, running `job-notifier dispatch-due` at `0 * * * 1` UTC and exiting after
   each finite batch.
+
+GitHub autodeploy builds the connected revision but does not run `railway config apply`. After an
+IaC change, review and apply the plan explicitly, or mirror the changed variables in the Railway
+dashboard for every affected service.
 
 The current Railway trigger runs at the start of every hour on Mondays in UTC. PostgreSQL remains
 the source of truth, and only schedules whose timezone-aware `next_run_at` is due execute a graph.

@@ -12,6 +12,7 @@ from job_notifier.graph.graph import graph
 from job_notifier.graph.state import JobSearchState
 from job_notifier.logging import bind_log_context
 from job_notifier.observability.privacy import (
+    provider_search_content_tracing,
     retain_safe_trace_payload,
     safe_graph_output,
     safe_trace_payload,
@@ -39,6 +40,7 @@ class TraceConfiguration:
     enabled: bool
     project: str
     environment: str
+    include_search_content: bool = False
 
 
 def build_root_metadata(context: RunContext) -> dict[str, object]:
@@ -86,10 +88,15 @@ class JobSearchGraphRunner:
         """Run with identifiers only, preserving one root ID across LangSmith and PostgreSQL."""
         if context.environment != self._trace_configuration.environment:
             raise ValueError("run context environment does not match the trace configuration")
-        with bind_log_context(
-            user_id=context.user_id,
-            search_run_id=context.search_run_id,
-            schedule_id=context.schedule_id,
+        with (
+            bind_log_context(
+                user_id=context.user_id,
+                search_run_id=context.search_run_id,
+                schedule_id=context.schedule_id,
+            ),
+            provider_search_content_tracing(
+                enabled=self._trace_configuration.include_search_content
+            ),
         ):
             return await self._run_correlated(context)
 
@@ -174,6 +181,7 @@ def create_job_search_graph_runner(settings: Settings) -> JobSearchGraphRunner:
             enabled=tracing.tracing,
             project=tracing.project,
             environment=settings.environment.value,
+            include_search_content=tracing.include_search_content,
         ),
         client=client,
     )

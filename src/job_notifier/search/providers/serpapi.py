@@ -12,6 +12,7 @@ from job_notifier.domain.enums import EmploymentType, WorkArrangement
 from job_notifier.domain.models import JobSearchRequest, RawJob
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
+    safe_provider_search_error,
     safe_provider_search_inputs,
     safe_provider_search_output,
 )
@@ -52,7 +53,7 @@ class _SerpApiJob(_SerpApiModel):
     title: str = Field(min_length=1)
     company_name: str = Field(min_length=1)
     location: str | None = None
-    description: str = Field(min_length=1)
+    description: str | None = Field(default=None, min_length=1)
     via: str | None = None
     share_link: str | None = None
     apply_options: tuple[_ApplyOption, ...] = ()
@@ -60,7 +61,7 @@ class _SerpApiJob(_SerpApiModel):
 
 
 class _SerpApiSearchResponse(_SerpApiModel):
-    jobs_results: tuple[_SerpApiJob, ...] = ()
+    jobs_results: tuple[JsonValue, ...] = ()
     error: str | None = None
 
 
@@ -112,6 +113,7 @@ class SerpApiProvider:
         run_type="tool",
         process_inputs=safe_provider_search_inputs,
         process_outputs=safe_provider_search_output,
+        process_error=safe_provider_search_error,
     )
     async def search(self, request: JobSearchRequest) -> tuple[RawJob, ...]:
         """Search localized Google Jobs results with one SerpApi credit."""
@@ -135,10 +137,20 @@ class SerpApiProvider:
             payload = _SerpApiSearchResponse.model_validate(json.loads(body))
             if payload.error:
                 raise ProviderResponseError("SerpApi returned an API error")
-            return tuple(
-                self._to_raw_job(job, country=country)
-                for job in payload.jobs_results[: request.max_results]
-            )
+            jobs: list[RawJob] = []
+            for value in payload.jobs_results:
+                if len(jobs) >= request.max_results:
+                    break
+                try:
+                    job = _SerpApiJob.model_validate(value)
+                    jobs.append(self._to_raw_job(job, country=country))
+                except (TypeError, ValueError):
+                    continue
+            if payload.jobs_results and not jobs:
+                raise ProviderResponseError(
+                    "SerpApi returned jobs but none contained the required fields"
+                )
+            return tuple(jobs)
         except ProviderResponseError:
             raise
         except (TypeError, ValueError) as error:
@@ -192,7 +204,7 @@ class SerpApiProvider:
             country=country,
             location=job.location,
             remote_type=(WorkArrangement.REMOTE if extensions.work_from_home else None),
-            description=job.description,
+            description=job.description or f"{job.title} at {job.company_name}",
             url=_job_url(job),
             employment_type=_employment_type(extensions.schedule_type),
             posted_at=_posted_at(extensions.posted_at, now=self._clock()),

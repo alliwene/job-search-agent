@@ -22,6 +22,7 @@ from job_notifier.domain.enums import TriggerType
 from job_notifier.domain.models import (
     CandidateProfile,
     JobSearchRequest,
+    RawJob,
     SearchPreferences,
     SearchQuery,
 )
@@ -30,9 +31,12 @@ from job_notifier.llm.query_generator import OpenAISearchQueryGenerator
 from job_notifier.observability.boundaries import send_notification
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
+    provider_search_content_tracing,
     safe_graph_output,
     safe_profile_extraction_inputs,
+    safe_provider_search_error,
     safe_provider_search_inputs,
+    safe_provider_search_output,
     safe_query_generation_inputs,
     safe_query_generation_output,
     safe_website_fetch_inputs,
@@ -58,6 +62,7 @@ from job_notifier.personalization.service import PersonalizationService
 from job_notifier.personalization.website_parser import WebsiteParser
 from job_notifier.scoring.scorer import OpenAIJobScorer
 from job_notifier.scoring.service import JobScoringService
+from job_notifier.search.exceptions import ProviderResponseError, ProviderTimeoutError
 from job_notifier.search.providers.adzuna import AdzunaProvider
 
 _NOW = datetime(2026, 8, 30, 12, 0, tzinfo=UTC)
@@ -102,6 +107,23 @@ class _CompiledGraph:
         self.config = config
         self.context = context
         return {"status": "success", "selected_job_ids": []}
+
+
+class _ProviderContentGraph(_CompiledGraph):
+    def __init__(self, request: JobSearchRequest) -> None:
+        super().__init__()
+        self.request = request
+        self.projected_input: dict[str, object] | None = None
+
+    async def ainvoke(
+        self,
+        input: dict[str, object],
+        config: RunnableConfig | None = None,
+        *,
+        context: RunContext,
+    ) -> dict[str, Any]:
+        self.projected_input = safe_provider_search_inputs({"request": self.request})
+        return await super().ainvoke(input, config, context=context)
 
 
 class _RunTreeRecorder:
@@ -198,6 +220,37 @@ async def test_disabled_runner_passes_correlation_metadata_without_exporting() -
         "workflow:job-search",
         "trigger:scheduled",
     ]
+
+
+@pytest.mark.asyncio
+async def test_runner_applies_search_content_trace_policy_to_graph_children() -> None:
+    request = JobSearchRequest(
+        user_id=_USER_ID,
+        search_run_id=_RUN_ID,
+        query=SearchQuery(
+            query_id=_QUERY_ID,
+            terms="Python Engineer",
+            target_title="Python Engineer",
+            rationale="Explicit target role",
+        ),
+        country="NG",
+    )
+    compiled_graph = _ProviderContentGraph(request)
+    runner = JobSearchGraphRunner(
+        trace_configuration=TraceConfiguration(
+            enabled=False,
+            project="job-notifier-test",
+            environment="test",
+            include_search_content=True,
+        ),
+        compiled_graph=compiled_graph,
+    )
+
+    await runner.run(_context())
+
+    assert compiled_graph.projected_input is not None
+    assert compiled_graph.projected_input["trace_schema"] == "provider.search.input.v2"
+    assert compiled_graph.projected_input["query"] == "Python Engineer"
 
 
 @pytest.mark.asyncio
@@ -351,6 +404,92 @@ def test_privacy_processors_drop_profile_query_and_error_content() -> None:
     assert projected["query_output"]["query_ids"] == [str(_QUERY_ID)]
     assert projected["graph_output"]["error_code"] == "safe_code"
     assert projected["website_input"]["website_url"] == ("https://portfolio.example.test/about")
+
+
+def test_provider_traces_can_opt_in_to_search_text_and_safe_job_summaries() -> None:
+    request = JobSearchRequest(
+        user_id=_USER_ID,
+        search_run_id=_RUN_ID,
+        query=SearchQuery(
+            query_id=_QUERY_ID,
+            terms="Senior Python Engineer remote",
+            target_title="Senior Python Engineer",
+            location="Lagos, Nigeria",
+            remote_only=True,
+            rationale="private profile-derived rationale",
+        ),
+        max_results=20,
+        country="NG",
+    )
+    job = RawJob(
+        provider="serpapi",
+        external_id="job-1",
+        title="Python Engineer",
+        company_name="Example Ltd",
+        country="NG",
+        location="Remote",
+        description="private full job description",
+        url="https://jobs.example.test/job-1?tracking=secret#apply",
+        payload={"raw_secret": "must not be traced"},
+    )
+
+    with provider_search_content_tracing(enabled=True):
+        projected_input = safe_provider_search_inputs({"request": request})
+        projected_output = safe_provider_search_output((job,))
+
+    assert projected_input["trace_schema"] == "provider.search.input.v2"
+    assert projected_input["query"] == "Senior Python Engineer remote"
+    assert projected_input["target_title"] == "Senior Python Engineer"
+    assert projected_input["location"] == "Lagos, Nigeria"
+    assert projected_output["trace_schema"] == "provider.search.output.v2"
+    assert projected_output["jobs"] == [
+        {
+            "provider": "serpapi",
+            "external_id": "job-1",
+            "title": "Python Engineer",
+            "company_name": "Example Ltd",
+            "country": "NG",
+            "location": "Remote",
+            "remote_type": None,
+            "employment_type": None,
+            "posted_at": None,
+            "url": "https://jobs.example.test/job-1",
+        }
+    ]
+    serialized = json.dumps({"input": projected_input, "output": projected_output})
+    assert "private profile-derived rationale" not in serialized
+    assert "private full job description" not in serialized
+    assert "raw_secret" not in serialized
+    assert "tracking=secret" not in serialized
+
+
+@pytest.mark.parametrize(
+    ("error", "error_code", "retryable"),
+    [
+        (ProviderTimeoutError("SerpApi request timed out"), "provider_timeout", True),
+        (
+            ProviderResponseError("SerpApi returned an invalid job-search response"),
+            "provider_response_error",
+            False,
+        ),
+    ],
+)
+def test_provider_trace_error_shape_is_actionable_and_safe(
+    error: Exception,
+    error_code: str,
+    retryable: bool,
+) -> None:
+    message, output = safe_provider_search_error(error)
+
+    assert message.startswith("provider search failed:")
+    assert output == {
+        "trace_schema": "provider.search.error.v1",
+        "status": "failed",
+        "error_type": type(error).__name__,
+        "error_code": error_code,
+        "detail": str(error),
+        "retryable": retryable,
+    }
 
 
 def test_all_external_boundaries_are_langsmith_traceable() -> None:

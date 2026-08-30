@@ -14,6 +14,7 @@ from job_notifier.domain.enums import (
 from job_notifier.domain.models import JobSearchRequest, RawJob
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
+    safe_provider_search_error,
     safe_provider_search_inputs,
     safe_provider_search_output,
 )
@@ -99,6 +100,7 @@ class HimalayasProvider:
         run_type="tool",
         process_inputs=safe_provider_search_inputs,
         process_outputs=safe_provider_search_output,
+        process_error=safe_provider_search_error,
     )
     async def search(self, request: JobSearchRequest) -> tuple[RawJob, ...]:
         """Search jobs that allow the configured country, including worldwide roles."""

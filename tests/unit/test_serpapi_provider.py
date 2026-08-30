@@ -104,6 +104,35 @@ async def test_serpapi_does_not_reuse_default_location_for_another_user_country(
 
 
 @pytest.mark.asyncio
+async def test_serpapi_keeps_valid_jobs_when_one_result_is_incomplete() -> None:
+    response = {
+        "jobs_results": [
+            {
+                "job_id": "job-1",
+                "title": "Python Engineer",
+                "company_name": "Lagos Tech",
+                "share_link": "https://jobs.example.test/job-1",
+            },
+            {
+                "job_id": "job-2",
+                "title": "Platform Engineer",
+                "company_name": "Missing Link Ltd",
+                "description": "This result has no usable application URL.",
+            },
+        ]
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+    ) as client:
+        jobs = await SerpApiProvider(client=client, api_key="secret").search(_request())
+
+    assert len(jobs) == 1
+    assert jobs[0].external_id == "job-1"
+    assert jobs[0].description == "Python Engineer at Lagos Tech"
+
+
+@pytest.mark.asyncio
 async def test_serpapi_requires_key_and_classifies_timeout_and_api_error() -> None:
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(200))

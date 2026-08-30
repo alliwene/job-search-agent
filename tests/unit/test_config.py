@@ -127,6 +127,7 @@ def test_search_provider_settings_normalize_country_and_validate_rate_policy() -
     assert settings.serpapi_country == "NG"
     assert settings.himalayas_country == "ZA"
     assert settings.serpapi_language == "en"
+    assert settings.serpapi_timeout_seconds == 60
     assert settings.adzuna_minimum_interval_seconds == 0.5
 
     with pytest.raises(ValidationError, match="adzuna_country"):
@@ -149,6 +150,7 @@ def test_langsmith_settings_disable_tracing_by_default_and_require_credentials()
     assert settings.tracing is False
     assert settings.hide_inputs is False
     assert settings.hide_outputs is False
+    assert settings.include_search_content is False
 
     with pytest.raises(ValidationError, match="LANGSMITH_API_KEY"):
         LangSmithSettings(_env_file=None, tracing=True, api_key=None)
