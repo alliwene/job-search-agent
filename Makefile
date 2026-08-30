@@ -1,7 +1,7 @@
 UV_CACHE_DIR ?= /tmp/job-notifier-uv-cache
 UV := env UV_CACHE_DIR=$(UV_CACHE_DIR) uv
 
-.PHONY: install format lint typecheck test test-unit test-integration check db-upgrade run
+.PHONY: install format lint typecheck test test-unit test-integration check graph db-upgrade run
 
 install:
 	$(UV) sync --locked
@@ -28,9 +28,11 @@ test-integration:
 
 check: lint typecheck test
 
+graph:
+	$(UV) run python -c "from job_notifier.graph import graph; print(graph.get_graph().draw_mermaid())"
+
 db-upgrade:
 	$(UV) run alembic upgrade head
 
 run:
 	$(UV) run job-notifier
-

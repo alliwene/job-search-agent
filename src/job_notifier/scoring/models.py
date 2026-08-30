@@ -106,6 +106,22 @@ class ScoringFailure:
 
 
 @dataclass(frozen=True, slots=True)
+class ScoringBatchResult:
+    """Failure-isolated semantic scores before deterministic ranking."""
+
+    scored_jobs: tuple[ScoredJob, ...]
+    failures: tuple[ScoringFailure, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RankedSelectionResult:
+    """Deterministically ranked jobs and the bounded notification prefix."""
+
+    ranked_jobs: tuple[ScoredJob, ...]
+    selected_jobs: tuple[ScoredJob, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class ScoringRunResult:
     """Complete transient Phase 4 output for later Phase 5 persistence."""
 

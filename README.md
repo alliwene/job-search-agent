@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 5.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 6.
 
 ## Phase 1 capabilities
 
@@ -12,9 +12,6 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Alembic configuration plus the first migration for the multi-user ownership boundary.
 - Structured JSON logging with request/run context held in `ContextVar` values.
 - Ruff, ty, and pytest quality gates exposed through `make check`.
-
-Search, scoring, LangGraph, scheduling, notifications, and the FastAPI management surface belong to
-later phases and are intentionally not stubbed with fake behavior.
 
 ## Phase 2 capabilities
 
@@ -73,6 +70,26 @@ later phases and are intentionally not stubbed with fake behavior.
 - Transactional `SearchHistoryService` persistence with rollback on any invalid child record.
 - Database-enforced notification idempotency and durable pending, sending, sent, and failed states.
 
+## Phase 6 capabilities
+
+- One reusable compiled `StateGraph` for every user, schedule, and manual run; per-run identity and
+  dependencies enter through typed LangGraph runtime context rather than global or mutable state.
+- Small JSON-safe graph state containing profile/job/notification references, routing status,
+  timestamps, and warnings; full domain objects remain in a run-scoped artifact workspace.
+- Structured OpenAI query generation with the versioned `generate_queries_v1` prompt, explicit
+  provider-side storage disablement, duplicate removal, and system/user query caps.
+- Real graph stages for search, normalization, deduplication, hard filtering, semantic scoring,
+  deterministic ranking/selection, atomic history persistence, notification coordination, and
+  final run status.
+- Provider and per-job LLM failure isolation produces explainable `partial_success` runs; fatal
+  profile, query, search, and persistence paths terminate safely.
+- Persistence occurs while the run is `running` and before notification side effects; finalization
+  transitions the durable summary to success, partial success, or failure and records notification
+  counts.
+- Routing tests compile and execute the graph with fake boundaries for no jobs, all filtered,
+  selected/sent, already sent, partial provider failure, all-provider failure, partial scoring
+  failure, and profile-loading failure.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and PostgreSQL for migration/integration work.
@@ -83,9 +100,9 @@ make install
 make check
 ```
 
-For profile extraction, also set `OPENAI_API_KEY` and `PROFILE_EXTRACTION_MODEL` in `.env`. The model
-must support Structured Outputs. The adapter disables provider-side response storage for these
-requests.
+For profile extraction and graph query generation, also set `OPENAI_API_KEY`,
+`PROFILE_EXTRACTION_MODEL`, and `QUERY_MODEL` in `.env`. The models must support Structured Outputs.
+The adapters disable provider-side response storage for these requests.
 
 To enable the initial search provider, register for Adzuna API credentials and set:
 
@@ -166,6 +183,34 @@ filter decision, and evaluation connected to its owning user and search run. Run
 notification delivery states have explicit update operations; observations and evaluations remain
 append-only.
 
+## LangGraph boundary
+
+`job_notifier.graph.graph` is compiled once and serves every user. Callers generate a
+`search_run_id` before invocation and build a `RunContext` with
+`job_notifier.graph.factory.create_run_context(...)`; scheduled and manual execution use the same
+graph and differ only in their runtime identifiers and trigger type.
+
+The production context factory owns the query, search, and scoring clients for one invocation. A
+notification coordinator is optional at composition time; when selected jobs exist without one,
+the run finalizes as `partial_success` instead of pretending delivery occurred. Phase 6 keeps that
+boundary channel-neutral so a later email adapter does not require a graph redesign.
+
+To validate the graph topology locally and print its Mermaid representation:
+
+```bash
+make graph
+```
+
+The invocation API is asynchronous:
+
+```python
+result = await graph.ainvoke({}, context=run_context)
+```
+
+`RunContext` carries `user_id`, the pre-generated `search_run_id`, optional `schedule_id`,
+`trigger_type`, bounds, and application services. Do not put credentials or provider clients in the
+input state.
+
 ## Database ownership boundary
 
 Every user-owned repository method includes `user_id`; callers cannot fetch a profile, job, run,
@@ -184,6 +229,7 @@ make test              run all non-live tests
 make test-unit         run unit tests only
 make test-integration  run integration tests only
 make check             run all formatting, lint, type, and non-live test gates
+make graph             compile the reusable graph and print its Mermaid topology
 make db-upgrade        apply Alembic migrations
 make run               run the foundation smoke entry point
 ```

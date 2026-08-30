@@ -74,6 +74,12 @@ class LLMSettings(EnvironmentSettings):
         le=32_000,
         validation_alias="PROFILE_EXTRACTION_MAX_OUTPUT_TOKENS",
     )
+    query_generation_max_output_tokens: int = Field(
+        default=2_048,
+        ge=256,
+        le=32_000,
+        validation_alias="QUERY_GENERATION_MAX_OUTPUT_TOKENS",
+    )
     temperature: float = Field(default=0.0, ge=0, le=2, validation_alias="LLM_TEMPERATURE")
     max_concurrency: int = Field(
         default=5, ge=1, le=100, validation_alias="MAX_SCORING_CONCURRENCY"
@@ -125,6 +131,18 @@ class SearchSettings(EnvironmentSettings):
         ge=1,
         le=500,
         validation_alias=AliasChoices("MAX_JOBS_TO_SCORE_PER_RUN", "MAX_JOBS_TO_SCORE"),
+    )
+    historical_job_lookback_days: int = Field(
+        default=365,
+        ge=1,
+        le=3_650,
+        validation_alias="HISTORICAL_JOB_LOOKBACK_DAYS",
+    )
+    max_historical_jobs: int = Field(
+        default=10_000,
+        ge=1,
+        le=100_000,
+        validation_alias="MAX_HISTORICAL_JOBS",
     )
     connect_timeout_seconds: float = Field(
         default=5.0,

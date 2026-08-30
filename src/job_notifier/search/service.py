@@ -16,10 +16,13 @@ from job_notifier.search.exceptions import (
     ProviderTimeoutError,
 )
 from job_notifier.search.models import (
+    DeduplicationResult,
     JobSearchResult,
     NormalizationFailure,
+    NormalizedJobsResult,
     ProviderSearchOutcome,
     ProviderSearchStatus,
+    RawSearchResult,
 )
 from job_notifier.search.normalization import JobNormalizer
 from job_notifier.search.registry import ProviderRegistration, ProviderRegistry
@@ -73,6 +76,22 @@ class JobSearchService:
         historical_jobs: Sequence[JobPosting] = (),
     ) -> JobSearchResult:
         """Return canonical unique jobs while isolating individual provider failures."""
+        raw_result = await self.search_sources(request)
+        normalized_result = self.normalize_jobs(raw_result.jobs)
+        deduplicated = self.deduplicate_jobs(
+            normalized_result.jobs,
+            historical_jobs=historical_jobs,
+        )
+        return JobSearchResult(
+            jobs=deduplicated.jobs,
+            duplicates=deduplicated.duplicates,
+            provider_outcomes=raw_result.provider_outcomes,
+            normalization_failures=normalized_result.failures,
+            raw_jobs_received=raw_result.raw_jobs_received,
+        )
+
+    async def search_sources(self, request: JobSearchRequest) -> RawSearchResult:
+        """Search enabled providers while preserving each isolated provider outcome."""
         registrations = self._registry.enabled()
         if not registrations:
             raise ProviderConfigurationError("no job-search provider is enabled")
@@ -88,31 +107,41 @@ class JobSearchService:
         if not successful:
             raise AllProvidersFailedError(tuple(invocation.outcome for invocation in invocations))
 
+        return RawSearchResult(
+            jobs=tuple(job for invocation in successful for job in invocation.jobs),
+            provider_outcomes=tuple(invocation.outcome for invocation in invocations),
+        )
+
+    def normalize_jobs(self, raw_jobs: Sequence[RawJob]) -> NormalizedJobsResult:
+        """Normalize provider listings while isolating unusable individual listings."""
         normalized_jobs: list[JobPosting] = []
         normalization_failures: list[NormalizationFailure] = []
-        for invocation in successful:
-            for raw_job in invocation.jobs:
-                try:
-                    normalized_jobs.append(self._normalizer.normalize(raw_job))
-                except JobNormalizationError:
-                    normalization_failures.append(
-                        NormalizationFailure(
-                            provider=raw_job.provider,
-                            external_id=raw_job.external_id,
-                            error_code="job_normalization_error",
-                        )
+        for raw_job in raw_jobs:
+            try:
+                normalized_jobs.append(self._normalizer.normalize(raw_job))
+            except JobNormalizationError:
+                normalization_failures.append(
+                    NormalizationFailure(
+                        provider=raw_job.provider,
+                        external_id=raw_job.external_id,
+                        error_code="job_normalization_error",
                     )
-
-        deduplicated = self._deduplicator.deduplicate(
-            normalized_jobs,
-            historical_jobs=historical_jobs,
+                )
+        return NormalizedJobsResult(
+            jobs=tuple(normalized_jobs),
+            failures=tuple(normalization_failures),
         )
-        return JobSearchResult(
-            jobs=deduplicated.jobs,
-            duplicates=deduplicated.duplicates,
-            provider_outcomes=tuple(invocation.outcome for invocation in invocations),
-            normalization_failures=tuple(normalization_failures),
-            raw_jobs_received=sum(invocation.outcome.jobs_received for invocation in invocations),
+
+    def deduplicate_jobs(
+        self,
+        jobs: Sequence[JobPosting],
+        *,
+        historical_jobs: Sequence[JobPosting] = (),
+    ) -> DeduplicationResult:
+        """Deduplicate canonical listings within the run and against history."""
+        return self._deduplicator.deduplicate(
+            jobs,
+            historical_jobs=historical_jobs,
         )
 
     async def _invoke_provider(

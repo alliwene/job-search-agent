@@ -8,7 +8,9 @@ from job_notifier.scoring.exceptions import JobScoringError
 from job_notifier.scoring.filtering import HardFilter
 from job_notifier.scoring.models import (
     FilterDecision,
+    RankedSelectionResult,
     ScoredJob,
+    ScoringBatchResult,
     ScoringFailure,
     ScoringPolicy,
     ScoringRunResult,
@@ -39,10 +41,44 @@ class JobScoringService:
         preferences: SearchPreferences,
     ) -> ScoringRunResult:
         """Evaluate one run while isolating individual LLM failures."""
-        filter_decisions = tuple(
+        filter_decisions = self.hard_filter(jobs=jobs, preferences=preferences)
+        scoring_result = await self.score_jobs(
+            filter_decisions=filter_decisions,
+            profile=profile,
+            preferences=preferences,
+        )
+        selection = self.rank_and_select(
+            scored_jobs=scoring_result.scored_jobs,
+            preferences=preferences,
+        )
+        return ScoringRunResult(
+            filter_decisions=filter_decisions,
+            scored_jobs=scoring_result.scored_jobs,
+            scoring_failures=scoring_result.failures,
+            ranked_jobs=selection.ranked_jobs,
+            selected_jobs=selection.selected_jobs,
+        )
+
+    def hard_filter(
+        self,
+        *,
+        jobs: Sequence[JobPosting],
+        preferences: SearchPreferences,
+    ) -> tuple[FilterDecision, ...]:
+        """Apply deterministic eligibility policy to every current canonical job."""
+        return tuple(
             FilterDecision(job=job, result=self._hard_filter.evaluate(job, preferences))
             for job in jobs
         )
+
+    async def score_jobs(
+        self,
+        *,
+        filter_decisions: Sequence[FilterDecision],
+        profile: CandidateProfile,
+        preferences: SearchPreferences,
+    ) -> ScoringBatchResult:
+        """Score only eligible jobs with bounded, failure-isolated concurrency."""
         eligible_jobs = tuple(
             decision.job for decision in filter_decisions if decision.result.accepted
         )
@@ -65,16 +101,22 @@ class JobScoringService:
         )
         scored_jobs = tuple(outcome for outcome in outcomes if isinstance(outcome, ScoredJob))
         failures = tuple(outcome for outcome in outcomes if isinstance(outcome, ScoringFailure))
+        return ScoringBatchResult(scored_jobs=scored_jobs, failures=failures)
+
+    def rank_and_select(
+        self,
+        *,
+        scored_jobs: Sequence[ScoredJob],
+        preferences: SearchPreferences,
+    ) -> RankedSelectionResult:
+        """Rank successful scores and select a bounded leading score prefix."""
         ranked_jobs = rank_scored_jobs(scored_jobs)
         selected_jobs = select_ranked_jobs(
             ranked_jobs,
             minimum_score=preferences.minimum_match_score,
             limit=self._policy.max_selected_jobs,
         )
-        return ScoringRunResult(
-            filter_decisions=filter_decisions,
-            scored_jobs=scored_jobs,
-            scoring_failures=failures,
+        return RankedSelectionResult(
             ranked_jobs=ranked_jobs,
             selected_jobs=selected_jobs,
         )

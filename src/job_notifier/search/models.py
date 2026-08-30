@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from job_notifier.domain.enums import DuplicateReason, ProviderSearchStatus
-from job_notifier.domain.models import JobPosting
+from job_notifier.domain.models import JobPosting, RawJob
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +25,27 @@ class NormalizationFailure:
     provider: str
     external_id: str | None
     error_code: str
+
+
+@dataclass(frozen=True, slots=True)
+class RawSearchResult:
+    """Provider listings and outcomes before canonical normalization."""
+
+    jobs: tuple[RawJob, ...]
+    provider_outcomes: tuple[ProviderSearchOutcome, ...]
+
+    @property
+    def raw_jobs_received(self) -> int:
+        """Return the provider-reported number of accepted raw listings."""
+        return sum(outcome.jobs_received for outcome in self.provider_outcomes)
+
+
+@dataclass(frozen=True, slots=True)
+class NormalizedJobsResult:
+    """Canonical listings and isolated failures before deduplication."""
+
+    jobs: tuple[JobPosting, ...]
+    failures: tuple[NormalizationFailure, ...]
 
 
 @dataclass(frozen=True, slots=True)
