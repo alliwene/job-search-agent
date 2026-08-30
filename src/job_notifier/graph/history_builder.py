@@ -130,6 +130,9 @@ def build_search_history(state: JobSearchState, context: RunContext) -> SearchHi
         jobs_selected=len(selected_ids),
         graph_version=context.graph_version,
         configuration_version=context.configuration_version,
+        langsmith_trace_id=(
+            str(context.langsmith_trace_id) if context.langsmith_trace_id is not None else None
+        ),
         error_code=state.get("error_code"),
         error_message=state.get("error_message"),
     )

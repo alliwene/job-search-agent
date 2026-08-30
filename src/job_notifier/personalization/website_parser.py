@@ -14,6 +14,11 @@ from urllib.parse import urljoin
 
 import httpx
 
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import (
+    safe_website_fetch_inputs,
+    safe_website_fetch_output,
+)
 from job_notifier.personalization.exceptions import WebsiteFetchError
 from job_notifier.personalization.hashing import hash_bytes
 from job_notifier.personalization.resume_parser import clean_profile_text
@@ -149,6 +154,12 @@ class WebsiteParser:
         self._address_resolver = address_resolver or resolve_host_addresses
         self._sleep = sleep
 
+    @trace_boundary(
+        name="website.fetch",
+        run_type="tool",
+        process_inputs=safe_website_fetch_inputs,
+        process_outputs=safe_website_fetch_output,
+    )
     async def parse(self, url: str) -> ParsedWebsite:
         """Fetch and convert a public HTTP(S) profile page into bounded clean text."""
         source_url = canonicalize_profile_url(url)

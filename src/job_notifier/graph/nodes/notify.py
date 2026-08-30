@@ -4,6 +4,7 @@ from langgraph.runtime import Runtime
 
 from job_notifier.graph.context import RunContext
 from job_notifier.graph.state import JobSearchState, node_update, with_warnings
+from job_notifier.observability.boundaries import send_notification
 
 
 async def notify(
@@ -23,7 +24,8 @@ async def notify(
             notification_status="unavailable",
         )
     try:
-        dispatch = await coordinator.notify(
+        dispatch = await send_notification(
+            coordinator,
             user_id=context.user_id,
             search_run_id=context.search_run_id,
             selected_jobs=artifacts.selected_jobs,

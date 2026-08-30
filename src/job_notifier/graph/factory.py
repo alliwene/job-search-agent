@@ -57,4 +57,6 @@ async def create_run_context(
             max_results_per_query=settings.search.adzuna_max_results,
             country=settings.search.adzuna_country,
             configuration_version=settings.configuration_version,
+            environment=settings.environment.value,
+            langsmith_trace_id=(search_run_id if settings.langsmith.tracing else None),
         )

@@ -173,6 +173,8 @@ class RunContext:
     country: str | None = None
     graph_version: str = GRAPH_VERSION
     configuration_version: str = CONFIGURATION_VERSION
+    environment: str = "development"
+    langsmith_trace_id: UUID | None = None
     clock: Clock = field(default=lambda: datetime.now(UTC), repr=False, compare=False)
     uuid_factory: UuidFactory = field(default=uuid4, repr=False, compare=False)
 
@@ -185,3 +187,5 @@ class RunContext:
             raise ValueError("max_results_per_query must be between 1 and 500")
         if self.country is not None and (len(self.country) != 2 or not self.country.isalpha()):
             raise ValueError("country must be a two-letter country code")
+        if self.langsmith_trace_id is not None and self.langsmith_trace_id != self.search_run_id:
+            raise ValueError("langsmith_trace_id must equal search_run_id for root correlation")

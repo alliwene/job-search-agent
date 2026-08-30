@@ -7,6 +7,9 @@ from openai import AsyncOpenAI, OpenAIError
 
 from job_notifier.domain.models import CandidateProfile, JobPosting, SearchPreferences
 from job_notifier.domain.scoring import JobMatchScore
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import safe_job_score_inputs, safe_job_score_output
+from job_notifier.observability.usage import record_openai_response_usage
 from job_notifier.scoring.exceptions import JobScoringError
 from job_notifier.scoring.models import ScoringPolicy, StructuredJobScore
 from job_notifier.scoring.prompts import SCORE_JOB_PROMPT, SCORE_JOB_PROMPT_VERSION
@@ -70,6 +73,12 @@ class OpenAIJobScorer:
     def model_name(self) -> str:
         return self._model_name
 
+    @trace_boundary(
+        name="llm.score",
+        run_type="llm",
+        process_inputs=safe_job_score_inputs,
+        process_outputs=safe_job_score_output,
+    )
     async def score(
         self,
         *,
@@ -92,6 +101,7 @@ class OpenAIJobScorer:
                 temperature=self._temperature,
                 store=False,
             )
+            record_openai_response_usage(response)
         except (OpenAIError, ValueError) as error:
             raise JobScoringError("structured job scoring failed") from error
 

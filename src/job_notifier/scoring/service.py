@@ -4,6 +4,11 @@ import asyncio
 from collections.abc import Sequence
 
 from job_notifier.domain.models import CandidateProfile, JobPosting, SearchPreferences
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import (
+    safe_scoring_task_inputs,
+    safe_scoring_task_output,
+)
 from job_notifier.scoring.exceptions import JobScoringError
 from job_notifier.scoring.filtering import HardFilter
 from job_notifier.scoring.models import (
@@ -121,6 +126,12 @@ class JobScoringService:
             selected_jobs=selected_jobs,
         )
 
+    @trace_boundary(
+        name="score_job",
+        run_type="chain",
+        process_inputs=safe_scoring_task_inputs,
+        process_outputs=safe_scoring_task_output,
+    )
     async def _score_one(
         self,
         *,

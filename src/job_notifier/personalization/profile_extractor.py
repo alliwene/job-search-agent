@@ -5,6 +5,12 @@ from typing import Protocol
 from openai import AsyncOpenAI, OpenAIError
 
 from job_notifier.domain.models import ExtractedResumeProfile, ExtractedWebsiteProfile
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import (
+    safe_profile_extraction_inputs,
+    safe_profile_extraction_output,
+)
+from job_notifier.observability.usage import record_openai_response_usage
 from job_notifier.personalization.exceptions import ProfileExtractionError
 from job_notifier.personalization.prompts import (
     EXTRACT_RESUME_PROMPT,
@@ -69,6 +75,12 @@ class OpenAIProfileExtractor:
     def model_name(self) -> str:
         return self._model_name
 
+    @trace_boundary(
+        name="llm.extract_resume",
+        run_type="llm",
+        process_inputs=safe_profile_extraction_inputs,
+        process_outputs=safe_profile_extraction_output,
+    )
     async def extract_resume(self, text: str) -> ExtractedResumeProfile:
         if not text.strip():
             raise ProfileExtractionError("resume text is empty")
@@ -84,6 +96,7 @@ class OpenAIProfileExtractor:
                 temperature=self._temperature,
                 store=False,
             )
+            record_openai_response_usage(response)
         except (OpenAIError, ValueError) as error:
             raise ProfileExtractionError("resume profile extraction failed") from error
         facts = response.output_parsed
@@ -91,6 +104,12 @@ class OpenAIProfileExtractor:
             raise ProfileExtractionError("resume extraction produced no professional facts")
         return facts
 
+    @trace_boundary(
+        name="llm.extract_website",
+        run_type="llm",
+        process_inputs=safe_profile_extraction_inputs,
+        process_outputs=safe_profile_extraction_output,
+    )
     async def extract_website(self, text: str) -> ExtractedWebsiteProfile:
         if not text.strip():
             raise ProfileExtractionError("website text is empty")
@@ -106,6 +125,7 @@ class OpenAIProfileExtractor:
                 temperature=self._temperature,
                 store=False,
             )
+            record_openai_response_usage(response)
         except (OpenAIError, ValueError) as error:
             raise ProfileExtractionError("website profile extraction failed") from error
         facts = response.output_parsed

@@ -244,6 +244,7 @@ async def _invoke(
     profile_error: Exception | None = None,
     notifications: _Notifications | None = None,
     run_id: int = 100,
+    langsmith_trace_id: UUID | None = None,
 ) -> tuple[JobSearchState, _HistoryStore, _Scorer]:
     history = _HistoryStore()
     scorer = _Scorer(scores, failures=scoring_failures)
@@ -275,6 +276,7 @@ async def _invoke(
             notifications=notifications,
         ),
         started_at=_NOW,
+        langsmith_trace_id=langsmith_trace_id,
         clock=lambda: _NOW,
     )
     result = await graph.ainvoke({}, context=context)
@@ -325,6 +327,19 @@ async def test_selected_jobs_are_persisted_before_notification_is_sent() -> None
     assert state["completed_nodes"].index("persist") < state["completed_nodes"].index("notify")
     assert notifications.calls == 1
     assert history.final_runs[0].notifications_sent == 1
+
+
+@pytest.mark.asyncio
+async def test_persisted_run_retains_langsmith_root_trace_id() -> None:
+    trace_id = UUID(int=106)
+    _, history, _ = await _invoke(
+        providers=(_Provider("working", jobs=(_raw("traced"),)),),
+        scores={"traced": 92},
+        run_id=106,
+        langsmith_trace_id=trace_id,
+    )
+
+    assert history.histories[0].run.langsmith_trace_id == str(trace_id)
 
 
 @pytest.mark.asyncio

@@ -16,6 +16,12 @@ from job_notifier.domain.models import (
 )
 from job_notifier.exceptions import JobNotifierError
 from job_notifier.llm.query_prompts import GENERATE_QUERIES_PROMPT, GENERATE_QUERIES_PROMPT_VERSION
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import (
+    safe_query_generation_inputs,
+    safe_query_generation_output,
+)
+from job_notifier.observability.usage import record_openai_response_usage
 
 OPENAI_QUERY_GENERATOR_VERSION = "openai_responses_structured_v1"
 
@@ -89,6 +95,12 @@ class OpenAISearchQueryGenerator:
         """Return the configured provider model identifier."""
         return self._model_name
 
+    @trace_boundary(
+        name="llm.generate_queries",
+        run_type="llm",
+        process_inputs=safe_query_generation_inputs,
+        process_outputs=safe_query_generation_output,
+    )
     async def generate(
         self,
         *,
@@ -124,6 +136,7 @@ class OpenAISearchQueryGenerator:
                 temperature=self._temperature,
                 store=False,
             )
+            record_openai_response_usage(response)
         except (OpenAIError, ValueError) as error:
             raise QueryGenerationError("structured query generation failed") from error
 

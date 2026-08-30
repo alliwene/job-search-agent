@@ -8,6 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from job_notifier.domain.enums import EmploymentType
 from job_notifier.domain.models import JobSearchRequest, RawJob
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import (
+    safe_provider_search_inputs,
+    safe_provider_search_output,
+)
 from job_notifier.search.exceptions import (
     ProviderConfigurationError,
     ProviderRequestError,
@@ -110,6 +115,12 @@ class AdzunaProvider:
     def name(self) -> str:
         return ADZUNA_PROVIDER_NAME
 
+    @trace_boundary(
+        name="provider.adzuna",
+        run_type="tool",
+        process_inputs=safe_provider_search_inputs,
+        process_outputs=safe_provider_search_output,
+    )
     async def search(self, request: JobSearchRequest) -> tuple[RawJob, ...]:
         """Search Adzuna and validate every result before it leaves the adapter."""
         country = (request.country or self._default_country).casefold()

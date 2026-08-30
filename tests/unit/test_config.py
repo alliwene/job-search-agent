@@ -6,6 +6,7 @@ from pydantic import ValidationError
 from job_notifier.config import (
     DatabaseSettings,
     Environment,
+    LangSmithSettings,
     LLMSettings,
     ScoringSettings,
     SearchSettings,
@@ -78,3 +79,17 @@ def test_scoring_settings_require_weights_to_total_one_hundred() -> None:
 
     with pytest.raises(ValidationError, match="total 100"):
         ScoringSettings(skills_weight=29)
+
+
+def test_langsmith_settings_are_private_by_default_and_require_credentials() -> None:
+    settings = LangSmithSettings(_env_file=None)
+
+    assert settings.tracing is False
+    assert settings.hide_inputs is True
+    assert settings.hide_outputs is True
+
+    with pytest.raises(ValidationError, match="LANGSMITH_API_KEY"):
+        LangSmithSettings(_env_file=None, tracing=True, api_key=None)
+
+    with pytest.raises(ValidationError, match="absolute HTTP"):
+        LangSmithSettings(_env_file=None, endpoint="not-a-url")

@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 6.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 7.
 
 ## Phase 1 capabilities
 
@@ -90,6 +90,22 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   selected/sent, already sent, partial provider failure, all-provider failure, partial scoring
   failure, and profile-loading failure.
 
+## Phase 7 capabilities
+
+- A process-level `JobSearchGraphRunner` creates one `job_search_run` LangSmith root trace around
+  the reusable graph while keeping tracing disabled by default.
+- The pre-generated `search_run_id` is also the LangSmith root trace ID and is persisted in
+  `search_runs.langsmith_trace_id`, so PostgreSQL history, runtime context, logs, notifications, and
+  traces share one correlation value.
+- Root metadata carries only IDs, versions, environment, graph/configuration versions, and trigger
+  type; tags are deliberately low-cardinality and exclude names and email addresses.
+- Privacy-safe child spans cover structured query generation, profile extraction, semantic scoring,
+  per-job scoring tasks, Adzuna searches, bounded website fetches, and notification delivery.
+- OpenAI input, output, cached, and reasoning token counts are attached to LLM spans without
+  retaining prompts, CV content, job descriptions, model narratives, or personal-site content.
+- LangSmith client-level input and output hiding is enabled by default as a second privacy boundary,
+  and non-live tests forcibly disable trace export.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and PostgreSQL for migration/integration work.
@@ -119,6 +135,21 @@ the remaining search variables in `.env.example`.
 For semantic job scoring, set `SCORING_MODEL`. The component weights in `.env.example` must total
 100. `MAX_SCORING_CONCURRENCY`, `MAX_JOBS_TO_SCORE_PER_RUN`, and `MAX_SELECTED_JOBS_PER_RUN` bound
 model traffic and downstream notification volume.
+
+LangSmith tracing is optional. Create a LangSmith API key, then enable it with:
+
+```dotenv
+LANGSMITH_TRACING=true
+LANGSMITH_API_KEY=your-langsmith-api-key
+LANGSMITH_PROJECT=job-notifier-dev
+LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+# Only required when the API key can access more than one workspace:
+LANGSMITH_WORKSPACE_ID=
+```
+
+Keep `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` unless the trace-retention and
+redaction policy has received a deliberate privacy review. Trace metadata remains useful for run
+correlation, routing, status, counts, versions, and token usage while these controls are enabled.
 
 Set `DATABASE_URL` in `.env`, create the database, then apply the schema:
 
@@ -201,15 +232,27 @@ To validate the graph topology locally and print its Mermaid representation:
 make graph
 ```
 
-The invocation API is asynchronous:
+Production invocation is asynchronous and goes through the observable runner:
 
 ```python
-result = await graph.ainvoke({}, context=run_context)
+from job_notifier.observability.tracing import create_job_search_graph_runner
+
+runner = create_job_search_graph_runner(settings)
+try:
+    result = await runner.run(run_context)
+finally:
+    runner.close()
 ```
 
 `RunContext` carries `user_id`, the pre-generated `search_run_id`, optional `schedule_id`,
 `trigger_type`, bounds, and application services. Do not put credentials or provider clients in the
-input state.
+input state. The runner should be reused for multiple invocations in a long-lived worker and closed
+when that process shuts down; a short-lived scheduled job should close it before exiting so queued
+trace writes are flushed.
+
+When tracing is enabled, `create_run_context(...)` assigns `search_run_id` as the root trace ID
+before graph invocation. Graph nodes inherit the root metadata and tags. The database record stores
+the same trace ID when the run reaches persistence, making a trace discoverable from either system.
 
 ## Database ownership boundary
 

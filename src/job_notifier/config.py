@@ -2,6 +2,7 @@
 
 from enum import StrEnum
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import AliasChoices, Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -92,7 +93,40 @@ class LangSmithSettings(EnvironmentSettings):
 
     tracing: bool = Field(default=False, validation_alias="LANGSMITH_TRACING")
     api_key: SecretStr | None = Field(default=None, validation_alias="LANGSMITH_API_KEY")
-    project: str = Field(default="job-notifier-dev", validation_alias="LANGSMITH_PROJECT")
+    project: str = Field(
+        default="job-notifier-dev",
+        min_length=1,
+        validation_alias="LANGSMITH_PROJECT",
+    )
+    endpoint: str = Field(
+        default="https://api.smith.langchain.com",
+        validation_alias="LANGSMITH_ENDPOINT",
+    )
+    workspace_id: str | None = Field(
+        default=None,
+        validation_alias="LANGSMITH_WORKSPACE_ID",
+    )
+    hide_inputs: bool = Field(default=True, validation_alias="LANGSMITH_HIDE_INPUTS")
+    hide_outputs: bool = Field(default=True, validation_alias="LANGSMITH_HIDE_OUTPUTS")
+    timeout_seconds: float = Field(
+        default=10.0,
+        gt=0,
+        validation_alias="LANGSMITH_TIMEOUT_SECONDS",
+    )
+
+    @field_validator("endpoint")
+    @classmethod
+    def validate_endpoint(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ValueError("LANGSMITH_ENDPOINT must be an absolute HTTP(S) URL")
+        return value.rstrip("/")
+
+    @model_validator(mode="after")
+    def validate_tracing_credentials(self) -> "LangSmithSettings":
+        if self.tracing and (self.api_key is None or not self.api_key.get_secret_value().strip()):
+            raise ValueError("LANGSMITH_API_KEY is required when LANGSMITH_TRACING is true")
+        return self
 
 
 class SearchSettings(EnvironmentSettings):
