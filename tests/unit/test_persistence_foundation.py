@@ -6,9 +6,12 @@ from pathlib import Path
 from typing import cast
 
 import pytest
+from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import String, Text, UniqueConstraint
 
 from job_notifier.config import DatabaseSettings
+from job_notifier.constants import DATABASE_SCHEMA_REVISION
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.orm import Base
 from job_notifier.persistence.repositories.jobs import (
@@ -194,6 +197,13 @@ def test_migration_filename_contains_date_revision_and_slug() -> None:
         assert match is not None
         revision = match.group("revision")
         assert f'revision: str = "{revision}"' in migration_file.read_text()
+
+
+def test_expected_database_schema_revision_matches_alembic_head() -> None:
+    alembic_config = Config(str(_PROJECT_ROOT / "alembic.ini"))
+    script = ScriptDirectory.from_config(alembic_config)
+
+    assert script.get_current_head() == DATABASE_SCHEMA_REVISION
 
 
 @pytest.mark.asyncio
