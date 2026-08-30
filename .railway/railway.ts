@@ -88,7 +88,7 @@ export default defineRailway(() => {
     start: "job-notifier dispatch-due",
     replicas: 1,
     deploy: {
-      cronSchedule: "*/5 * * * *",
+      cronSchedule: "0 * * * 1",
       restartPolicyType: "NEVER",
     },
     env: sharedEnvironment,

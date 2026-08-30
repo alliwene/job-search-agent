@@ -337,12 +337,14 @@ The repository contains current Railway Infrastructure as Code in `.railway/rail
 - managed PostgreSQL;
 - `job-notifier-api`, built from `Dockerfile`, with `alembic upgrade head` as its pre-deploy command
   and `/health/ready` as its traffic health check;
-- `job-notifier-dispatcher`, running `job-notifier dispatch-due` on `*/5 * * * *` UTC and exiting
-  after each finite batch.
+- `job-notifier-dispatcher`, running `job-notifier dispatch-due` at `0 * * * 1` UTC and exiting after
+  each finite batch.
 
-The five-minute outer poll does not increase LLM usage for weekly schedules: PostgreSQL remains the
-source of truth, and only rows whose timezone-aware `next_run_at` is due execute a graph. A weekly
-user schedule such as `0 9 * * 1` still runs once each Monday in that schedule's IANA timezone.
+The current Railway trigger runs each Monday at 08:00 UTC, aligned with a database schedule of
+`0 9 * * 1` in `Africa/Lagos`. PostgreSQL remains the source of truth, and only schedules whose
+timezone-aware `next_run_at` is due execute a graph. If the project later supports users with
+different execution times or daylight-saving timezones, increase the outer dispatcher cadence to
+hourly so due schedules are delayed by no more than an hour.
 
 Initial setup:
 
@@ -396,9 +398,9 @@ The Railway IaC dispatcher service uses this start command inside the production
 job-notifier dispatch-due
 ```
 
-Configure Railway itself with a UTC polling cadence such as `*/5 * * * *`. That outer cron does not
-encode any user's schedule; PostgreSQL remains the source of truth and the dispatcher selects rows
-whose timezone-derived `next_run_at` is due. Each invocation handles at most
+Railway currently invokes the dispatcher at `0 8 * * 1` UTC, aligned with Monday at 09:00 in
+`Africa/Lagos`. PostgreSQL remains the source of truth and the dispatcher selects rows whose
+timezone-derived `next_run_at` is due. Each invocation handles at most
 `SCHEDULER_BATCH_SIZE`, runs no more than `SCHEDULER_MAX_CONCURRENCY` workflows simultaneously, and
 then closes tracing clients and the database pool before exiting.
 
