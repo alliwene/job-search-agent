@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from job_notifier.domain.models import (
     CandidateProfile,
@@ -10,6 +11,19 @@ from job_notifier.domain.models import (
     SearchQuery,
 )
 from job_notifier.domain.scoring import JobMatchScore
+
+_TRACE_SCHEMA_KEY = "trace_schema"
+
+
+def safe_trace_payload(schema: str, **values: object) -> dict[str, object]:
+    """Mark one already-redacted projection for the client-level allowlist."""
+    return {_TRACE_SCHEMA_KEY: schema, **values}
+
+
+def retain_safe_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
+    """Retain only projections explicitly marked safe by this module."""
+    schema = payload.get(_TRACE_SCHEMA_KEY)
+    return payload if isinstance(schema, str) and schema else {}
 
 
 def profile_metadata(profile: CandidateProfile) -> dict[str, object]:
@@ -26,36 +40,72 @@ def profile_metadata(profile: CandidateProfile) -> dict[str, object]:
 def safe_profile_extraction_inputs(inputs: dict[str, Any]) -> dict[str, object]:
     """Replace resume or website text with its character count."""
     text = inputs.get("text")
-    return {"text_characters": len(text) if isinstance(text, str) else 0}
+    return safe_trace_payload(
+        "profile.extract.input.v1",
+        text_characters=len(text) if isinstance(text, str) else 0,
+    )
 
 
 def safe_profile_extraction_output(output: object) -> dict[str, object]:
     """Summarize extracted facts without tracing their values."""
+    if output is None:
+        return {}
+    safe_error = _trace_payload_with_schema(output, "profile.extract.error.v1")
+    if safe_error is not None:
+        return safe_error
     if not isinstance(output, ProfileFacts):
-        return {"status": "failed"}
-    return {
-        "skill_count": len(output.skills),
-        "technology_count": len(output.technologies),
-        "experience_count": len(output.experience),
-        "education_count": len(output.education),
-        "certification_count": len(output.certifications),
-    }
+        return safe_trace_payload("profile.extract.output.v1", status="failed")
+    return safe_trace_payload(
+        "profile.extract.output.v1",
+        status="success",
+        skill_count=len(output.skills),
+        technology_count=len(output.technologies),
+        experience_count=len(output.experience),
+        education_count=len(output.education),
+        certification_count=len(output.certifications),
+    )
+
+
+def safe_profile_extraction_error(
+    error: Exception,
+) -> tuple[str, dict[str, object]]:
+    """Expose only controlled extraction failure categories and messages."""
+    if type(error).__name__ == "ProfileExtractionError":
+        reason = str(error)
+        error_type = type(error).__name__
+    else:
+        reason = "unexpected profile extraction failure"
+        error_type = "UnexpectedError"
+    return (
+        f"profile extraction failed: {reason}",
+        safe_trace_payload(
+            "profile.extract.error.v1",
+            status="failed",
+            error_type=error_type,
+            reason=reason,
+        ),
+    )
 
 
 def safe_query_generation_inputs(inputs: dict[str, Any]) -> dict[str, object]:
     """Keep profile counts and query bounds while removing query-generation content."""
     profile = inputs.get("profile")
     safe_profile = profile_metadata(profile) if isinstance(profile, CandidateProfile) else {}
-    return {**safe_profile, "max_queries": inputs.get("max_queries")}
+    return safe_trace_payload(
+        "query.generate.input.v1",
+        **safe_profile,
+        max_queries=inputs.get("max_queries"),
+    )
 
 
 def safe_query_generation_output(output: object) -> dict[str, object]:
     """Record generated query identifiers and count, never terms or rationale."""
     queries = _sequence(output, SearchQuery)
-    return {
-        "query_count": len(queries),
-        "query_ids": [str(query.query_id) for query in queries],
-    }
+    return safe_trace_payload(
+        "query.generate.output.v1",
+        query_count=len(queries),
+        query_ids=[str(query.query_id) for query in queries],
+    )
 
 
 def safe_job_score_inputs(inputs: dict[str, Any]) -> dict[str, object]:
@@ -63,24 +113,27 @@ def safe_job_score_inputs(inputs: dict[str, Any]) -> dict[str, object]:
     profile = inputs.get("profile")
     job = inputs.get("job")
     safe_profile = profile_metadata(profile) if isinstance(profile, CandidateProfile) else {}
-    return {
+    return safe_trace_payload(
+        "job.score.input.v1",
         **safe_profile,
-        "job_id": str(getattr(job, "id", "")),
-        "job_source": getattr(job, "source", None),
-    }
+        job_id=str(getattr(job, "id", "")),
+        job_source=getattr(job, "source", None),
+    )
 
 
 def safe_job_score_output(output: object) -> dict[str, object]:
     """Retain score/version metadata while dropping narrative explanations."""
     if not isinstance(output, JobMatchScore):
-        return {"status": "failed"}
-    return {
-        "total_score": output.total_score,
-        "recommendation": output.recommendation.value,
-        "model_name": output.model_name,
-        "prompt_version": output.prompt_version,
-        "scoring_policy_version": output.scoring_policy_version,
-    }
+        return safe_trace_payload("job.score.output.v1", status="failed")
+    return safe_trace_payload(
+        "job.score.output.v1",
+        status="success",
+        total_score=output.total_score,
+        recommendation=output.recommendation.value,
+        model_name=output.model_name,
+        prompt_version=output.prompt_version,
+        scoring_policy_version=output.scoring_policy_version,
+    )
 
 
 def safe_scoring_task_inputs(inputs: dict[str, Any]) -> dict[str, object]:
@@ -93,55 +146,144 @@ def safe_scoring_task_output(output: object) -> dict[str, object]:
     job = getattr(output, "job", None)
     score = getattr(output, "score", None)
     if job is not None and isinstance(score, JobMatchScore):
-        return {
-            "job_id": str(getattr(job, "id", "")),
-            "status": "success",
-            "total_score": score.total_score,
-        }
+        return safe_trace_payload(
+            "job.score_task.output.v1",
+            job_id=str(getattr(job, "id", "")),
+            status="success",
+            total_score=score.total_score,
+        )
     job_id = getattr(output, "job_id", None)
     error_code = getattr(output, "error_code", None)
     if job_id is not None and isinstance(error_code, str):
-        return {
-            "job_id": str(job_id),
-            "status": "failed",
-            "error_code": error_code,
-        }
-    return {"status": "failed"}
+        return safe_trace_payload(
+            "job.score_task.output.v1",
+            job_id=str(job_id),
+            status="failed",
+            error_code=error_code,
+        )
+    return safe_trace_payload("job.score_task.output.v1", status="failed")
 
 
 def safe_provider_search_inputs(inputs: dict[str, Any]) -> dict[str, object]:
     """Project provider requests without search terms, titles, or locations."""
     request = inputs.get("request")
     if not isinstance(request, JobSearchRequest):
-        return {"status": "invalid_request"}
-    return {
-        "user_id": str(request.user_id),
-        "search_run_id": str(request.search_run_id),
-        "query_id": str(request.query.query_id),
-        "max_results": request.max_results,
-        "country": request.country,
-    }
+        return safe_trace_payload("provider.search.input.v1", status="invalid_request")
+    return safe_trace_payload(
+        "provider.search.input.v1",
+        user_id=str(request.user_id),
+        search_run_id=str(request.search_run_id),
+        query_id=str(request.query.query_id),
+        max_results=request.max_results,
+        country=request.country,
+    )
 
 
 def safe_provider_search_output(output: object) -> dict[str, object]:
     """Record only the number and provider identity of returned listings."""
     jobs = output if isinstance(output, Sequence) and not isinstance(output, (str, bytes)) else ()
     provider = getattr(jobs[0], "provider", None) if jobs else None
-    return {"job_count": len(jobs), "provider": provider}
+    return safe_trace_payload(
+        "provider.search.output.v1",
+        job_count=len(jobs),
+        provider=provider,
+    )
 
 
 def safe_website_fetch_inputs(inputs: dict[str, Any]) -> dict[str, object]:
-    """Avoid tracing personal website URLs and page content."""
-    return {"website_count": 1 if inputs.get("url") else 0}
+    """Trace a canonical website URL without credentials, query, fragment, or content."""
+    return safe_trace_payload(
+        "website.fetch.input.v1",
+        website_url=_safe_website_url(inputs.get("url")),
+    )
 
 
 def safe_website_fetch_output(output: object) -> dict[str, object]:
     """Retain bounded fetch diagnostics without URLs, HTML, or extracted text."""
-    return {
-        "http_status": getattr(output, "http_status", None),
-        "parser_version": getattr(output, "parser_version", None),
-        "text_characters": len(getattr(output, "text", "")),
-    }
+    if output is None:
+        return {}
+    safe_error = _trace_payload_with_schema(output, "website.fetch.error.v1")
+    if safe_error is not None:
+        return safe_error
+    return safe_trace_payload(
+        "website.fetch.output.v1",
+        status="success",
+        source_url=_safe_website_url(getattr(output, "source_url", None)),
+        final_url=_safe_website_url(getattr(output, "final_url", None)),
+        http_status=getattr(output, "http_status", None),
+        parser_version=getattr(output, "parser_version", None),
+        text_characters=len(getattr(output, "text", "")),
+    )
+
+
+def safe_website_fetch_error(error: Exception) -> tuple[str, dict[str, object]]:
+    """Expose controlled website failure reasons without response bodies or target secrets."""
+    if type(error).__name__ == "WebsiteFetchError":
+        reason = str(error)
+        error_type = type(error).__name__
+    else:
+        reason = "unexpected website fetch failure"
+        error_type = "UnexpectedError"
+    return (
+        f"website.fetch failed: {reason}",
+        safe_trace_payload(
+            "website.fetch.error.v1",
+            status="failed",
+            error_type=error_type,
+            reason=reason,
+        ),
+    )
+
+
+def safe_website_ingestion_inputs(inputs: dict[str, Any]) -> dict[str, object]:
+    """Identify one website ingestion while dropping persistence and page content."""
+    return safe_trace_payload(
+        "website.ingest.input.v1",
+        user_id=str(inputs.get("user_id", "")),
+        website_url=_safe_website_url(inputs.get("website_url")),
+    )
+
+
+def safe_website_ingestion_output(output: object) -> dict[str, object]:
+    """Describe the source result used to correlate fetch and extraction children."""
+    if output is None:
+        return {}
+    safe_error = _trace_payload_with_schema(output, "website.ingest.error.v1")
+    if safe_error is not None:
+        return safe_error
+    if not isinstance(output, tuple) or len(output) != 2:
+        return safe_trace_payload("website.ingest.output.v1", status="failed")
+    source_id, reused = output
+    return safe_trace_payload(
+        "website.ingest.output.v1",
+        status="success",
+        source_id=str(source_id),
+        reused=bool(reused),
+    )
+
+
+def safe_website_ingestion_error(error: Exception) -> tuple[str, dict[str, object]]:
+    """Expose only controlled personalization error types and messages."""
+    if type(error).__name__ in {
+        "PersonalizationError",
+        "ProfileExtractionError",
+        "ProfileMergeError",
+        "WebsiteFetchError",
+    }:
+        reason = str(error)
+        error_type = type(error).__name__
+    else:
+        reason = "unexpected website ingestion failure"
+        error_type = "UnexpectedError"
+    return (
+        f"website ingestion failed: {reason}",
+        safe_trace_payload(
+            "website.ingest.error.v1",
+            status="failed",
+            error_type=error_type,
+            reason=reason,
+        ),
+    )
 
 
 def safe_notification_inputs(inputs: dict[str, Any]) -> dict[str, object]:
@@ -152,35 +294,65 @@ def safe_notification_inputs(inputs: dict[str, Any]) -> dict[str, object]:
         if isinstance(selected, Sequence)
         else ()
     )
-    return {
-        "user_id": str(inputs.get("user_id", "")),
-        "search_run_id": str(inputs.get("search_run_id", "")),
-        "job_ids": [str(getattr(item.job, "id", "")) for item in jobs],
-        "job_count": len(jobs),
-    }
+    return safe_trace_payload(
+        "notification.send.input.v1",
+        user_id=str(inputs.get("user_id", "")),
+        search_run_id=str(inputs.get("search_run_id", "")),
+        job_ids=[str(getattr(item.job, "id", "")) for item in jobs],
+        job_count=len(jobs),
+    )
 
 
 def safe_notification_output(output: object) -> dict[str, object]:
     """Record idempotent delivery counts without channel content."""
     notification_ids = getattr(output, "notification_ids", ())
-    return {
-        "notification_ids": [str(item) for item in notification_ids],
-        "sent_count": getattr(output, "sent_count", 0),
-        "already_sent": getattr(output, "already_sent", False),
-    }
+    return safe_trace_payload(
+        "notification.send.output.v1",
+        notification_ids=[str(item) for item in notification_ids],
+        sent_count=getattr(output, "sent_count", 0),
+        already_sent=getattr(output, "already_sent", False),
+    )
 
 
 def safe_graph_output(output: object) -> dict[str, object]:
     """Reduce graph output to status and aggregate reference counts."""
     state = output if isinstance(output, dict) else {}
-    return {
-        "status": state.get("status"),
-        "query_count": len(state.get("generated_queries", ())),
-        "normalized_job_count": len(state.get("normalized_job_ids", ())),
-        "selected_job_count": len(state.get("selected_job_ids", ())),
-        "notification_count": len(state.get("notification_ids", ())),
-        "error_code": state.get("error_code"),
-    }
+    return safe_trace_payload(
+        "job_search.output.v1",
+        status=state.get("status"),
+        query_count=len(state.get("generated_queries", ())),
+        normalized_job_count=len(state.get("normalized_job_ids", ())),
+        selected_job_count=len(state.get("selected_job_ids", ())),
+        notification_count=len(state.get("notification_ids", ())),
+        error_code=state.get("error_code"),
+    )
+
+
+def _safe_website_url(value: object) -> str | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        parsed = urlsplit(value.strip())
+        host = parsed.hostname
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.casefold()
+    if scheme not in {"http", "https"} or not host:
+        return None
+    display_host = f"[{host}]" if ":" in host else host
+    default_port = 443 if scheme == "https" else 80
+    netloc = display_host if port in {None, default_port} else f"{display_host}:{port}"
+    return urlunsplit((scheme, netloc, parsed.path or "/", "", ""))
+
+
+def _trace_payload_with_schema(
+    value: object,
+    schema: str,
+) -> dict[str, object] | None:
+    if not isinstance(value, dict) or value.get(_TRACE_SCHEMA_KEY) != schema:
+        return None
+    return {key: item for key, item in value.items() if isinstance(key, str)}
 
 
 def _sequence(value: object, item_type: type[SearchQuery]) -> tuple[SearchQuery, ...]:

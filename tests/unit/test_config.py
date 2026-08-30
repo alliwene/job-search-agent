@@ -143,12 +143,12 @@ def test_scoring_settings_require_weights_to_total_one_hundred() -> None:
         ScoringSettings(skills_weight=29)
 
 
-def test_langsmith_settings_are_private_by_default_and_require_credentials() -> None:
+def test_langsmith_settings_disable_tracing_by_default_and_require_credentials() -> None:
     settings = LangSmithSettings(_env_file=None)
 
     assert settings.tracing is False
-    assert settings.hide_inputs is True
-    assert settings.hide_outputs is True
+    assert settings.hide_inputs is False
+    assert settings.hide_outputs is False
 
     with pytest.raises(ValidationError, match="LANGSMITH_API_KEY"):
         LangSmithSettings(_env_file=None, tracing=True, api_key=None)

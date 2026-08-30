@@ -119,8 +119,8 @@ class LangSmithSettings(EnvironmentSettings):
         default=None,
         validation_alias="LANGSMITH_WORKSPACE_ID",
     )
-    hide_inputs: bool = Field(default=True, validation_alias="LANGSMITH_HIDE_INPUTS")
-    hide_outputs: bool = Field(default=True, validation_alias="LANGSMITH_HIDE_OUTPUTS")
+    hide_inputs: bool = Field(default=False, validation_alias="LANGSMITH_HIDE_INPUTS")
+    hide_outputs: bool = Field(default=False, validation_alias="LANGSMITH_HIDE_OUTPUTS")
     timeout_seconds: float = Field(
         default=10.0,
         gt=0,

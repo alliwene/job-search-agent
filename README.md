@@ -103,8 +103,10 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   per-job scoring tasks, provider searches, bounded website fetches, and notification delivery.
 - OpenAI input, output, cached, and reasoning token counts are attached to LLM spans without
   retaining prompts, CV content, job descriptions, model narratives, or personal-site content.
-- LangSmith client-level input and output hiding is enabled by default as a second privacy boundary,
-  and non-live tests forcibly disable trace export.
+- LangSmith exports only allowlisted, privacy-projected inputs and outputs by default. Unmarked
+  LangGraph state is dropped at the client boundary, while non-live tests forcibly disable trace
+  export. Website traces include the canonical URL without credentials, query parameters, or
+  fragments and never include fetched page text.
 
 ## Phase 8 capabilities
 
@@ -354,13 +356,19 @@ LANGSMITH_TRACING=true
 LANGSMITH_API_KEY=your-langsmith-api-key
 LANGSMITH_PROJECT=job-notifier-dev
 LANGSMITH_ENDPOINT=https://api.smith.langchain.com
+LANGSMITH_HIDE_INPUTS=false
+LANGSMITH_HIDE_OUTPUTS=false
 # Only required when the API key can access more than one workspace:
 LANGSMITH_WORKSPACE_ID=
 ```
 
-Keep `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` unless the trace-retention and
-redaction policy has received a deliberate privacy review. Trace metadata remains useful for run
-correlation, routing, status, counts, versions, and token usage while these controls are enabled.
+Use `LANGSMITH_HIDE_INPUTS=false` and `LANGSMITH_HIDE_OUTPUTS=false` to retain the codebase's
+allowlisted safe projections. This shows bounded diagnostics such as a sanitized website URL,
+HTTP status, parser version, character counts, source IDs, and controlled failure reasons. Raw CV
+text, fetched page text, LLM prompts/responses, website credentials, query parameters, fragments,
+and unmarked LangGraph state are still removed. Set either flag to `true` only when that entire
+payload direction must be empty; doing so also hides the safe projections and makes traces less
+useful for diagnosis.
 
 Set `DATABASE_URL` in `.env`, create the database, then apply the schema:
 

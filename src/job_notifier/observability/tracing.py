@@ -11,7 +11,11 @@ from job_notifier.graph.context import RunContext
 from job_notifier.graph.graph import graph
 from job_notifier.graph.state import JobSearchState
 from job_notifier.logging import bind_log_context
-from job_notifier.observability.privacy import safe_graph_output
+from job_notifier.observability.privacy import (
+    retain_safe_trace_payload,
+    safe_graph_output,
+    safe_trace_payload,
+)
 
 
 class CompiledGraph(Protocol):
@@ -121,7 +125,10 @@ class JobSearchGraphRunner:
             async with trace(
                 "job_search_run",
                 run_type="chain",
-                inputs={"search_run_id": str(context.search_run_id)},
+                inputs=safe_trace_payload(
+                    "job_search.input.v1",
+                    search_run_id=str(context.search_run_id),
+                ),
                 project_name=self._trace_configuration.project,
                 tags=tags,
                 metadata=metadata,
@@ -158,8 +165,8 @@ def create_job_search_graph_runner(settings: Settings) -> JobSearchGraphRunner:
             api_url=tracing.endpoint,
             api_key=tracing.api_key.get_secret_value(),
             workspace_id=workspace_id or None,
-            hide_inputs=tracing.hide_inputs,
-            hide_outputs=tracing.hide_outputs,
+            hide_inputs=True if tracing.hide_inputs else retain_safe_trace_payload,
+            hide_outputs=True if tracing.hide_outputs else retain_safe_trace_payload,
             timeout_ms=round(tracing.timeout_seconds * 1_000),
         )
     return JobSearchGraphRunner(

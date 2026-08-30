@@ -16,6 +16,7 @@ P = ParamSpec("P")
 R = TypeVar("R")
 InputProcessor = Callable[[dict[str, Any]], dict[str, object]]
 OutputProcessor = Callable[[object], dict[str, object]]
+ErrorProcessor = Callable[[Exception], tuple[str, dict[str, object]]]
 
 
 def trace_boundary(
@@ -24,6 +25,7 @@ def trace_boundary(
     run_type: str,
     process_inputs: InputProcessor,
     process_outputs: OutputProcessor,
+    process_error: ErrorProcessor | None = None,
 ) -> Callable[[Callable[P, Awaitable[R]]], Callable[P, Awaitable[R]]]:
     """Preserve the wrapped callable's type while adding a LangSmith child span."""
 
@@ -38,7 +40,7 @@ def trace_boundary(
             started_at = perf_counter()
             try:
                 result = await function(*args, **kwargs)
-            except Exception:
+            except Exception as error:
                 if is_llm_call:
                     record_llm_call_completed(
                         duration_ms=round((perf_counter() - started_at) * 1_000),
@@ -46,7 +48,14 @@ def trace_boundary(
                     )
                 run = get_current_run_tree()
                 if run is not None:
-                    run.end(error=f"{name} failed")
+                    error_message = f"{name} failed"
+                    error_output: dict[str, object] | None = None
+                    if process_error is not None:
+                        try:
+                            error_message, error_output = process_error(error)
+                        except Exception:
+                            error_output = None
+                    run.end(outputs=error_output, error=error_message)
                 raise
             if is_llm_call:
                 record_llm_call_completed(

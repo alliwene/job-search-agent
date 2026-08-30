@@ -12,6 +12,12 @@ from job_notifier.domain.models import (
     SearchPreferences,
 )
 from job_notifier.exceptions import EntityNotFoundError
+from job_notifier.observability.decorators import trace_boundary
+from job_notifier.observability.privacy import (
+    safe_website_ingestion_error,
+    safe_website_ingestion_inputs,
+    safe_website_ingestion_output,
+)
 from job_notifier.persistence.unit_of_work import UnitOfWork
 from job_notifier.personalization.exceptions import PersonalizationError, ProfileMergeError
 from job_notifier.personalization.hashing import (
@@ -239,6 +245,13 @@ class PersonalizationService:
         await unit_of_work.profile_sources.add(source, superseded_at=now)
         return source.id, False
 
+    @trace_boundary(
+        name="website.ingest",
+        run_type="chain",
+        process_inputs=safe_website_ingestion_inputs,
+        process_outputs=safe_website_ingestion_output,
+        process_error=safe_website_ingestion_error,
+    )
     async def _ingest_website(
         self,
         *,

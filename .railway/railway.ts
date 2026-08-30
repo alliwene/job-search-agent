@@ -45,6 +45,8 @@ const runtimeEnvironment = {
   SCHEDULER_RUN_TIMEOUT_SECONDS: "1200",
   SCHEDULER_CLAIM_LEASE_SECONDS: "1500",
   LANGSMITH_TRACING: "false",
+  LANGSMITH_HIDE_INPUTS: "false",
+  LANGSMITH_HIDE_OUTPUTS: "false",
 } as const;
 
 const managedValues = {

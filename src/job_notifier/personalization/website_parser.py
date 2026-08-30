@@ -16,6 +16,7 @@ import httpx
 
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
+    safe_website_fetch_error,
     safe_website_fetch_inputs,
     safe_website_fetch_output,
 )
@@ -159,6 +160,7 @@ class WebsiteParser:
         run_type="tool",
         process_inputs=safe_website_fetch_inputs,
         process_outputs=safe_website_fetch_output,
+        process_error=safe_website_fetch_error,
     )
     async def parse(self, url: str) -> ParsedWebsite:
         """Fetch and convert a public HTTP(S) profile page into bounded clean text."""

@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
 
+import httpx
 import pytest
 from langchain_core.runnables import RunnableConfig
 from langsmith import Client, tracing_context
@@ -33,6 +34,7 @@ from job_notifier.observability.privacy import (
     safe_provider_search_inputs,
     safe_query_generation_inputs,
     safe_query_generation_output,
+    safe_website_fetch_inputs,
 )
 from job_notifier.observability.tracing import (
     JobSearchGraphRunner,
@@ -48,7 +50,9 @@ from job_notifier.observability.usage import (
     record_llm_call_started,
     record_openai_usage,
 )
+from job_notifier.personalization.exceptions import WebsiteFetchError
 from job_notifier.personalization.profile_extractor import OpenAIProfileExtractor
+from job_notifier.personalization.service import PersonalizationService
 from job_notifier.personalization.website_parser import WebsiteParser
 from job_notifier.scoring.scorer import OpenAIJobScorer
 from job_notifier.scoring.service import JobScoringService
@@ -204,6 +208,7 @@ async def test_enabled_runner_uses_search_run_id_for_langsmith_root() -> None:
     assert client.created[0]["id"] == _RUN_ID
     assert client.created[0]["trace_id"] == _RUN_ID
     assert client.updated[0]["outputs"] == {
+        "trace_schema": "job_search.output.v1",
         "status": "success",
         "query_count": 0,
         "normalized_job_count": 0,
@@ -244,6 +249,48 @@ def test_runner_factory_applies_client_level_privacy_controls(
     assert captured["api_url"] == "https://api.smith.langchain.com"
 
 
+def test_tracing_keeps_privacy_projected_boundary_payloads_visible_by_default() -> None:
+    settings = LangSmithSettings(_env_file=None)
+
+    assert settings.hide_inputs is False
+    assert settings.hide_outputs is False
+
+
+def test_runner_client_drops_unmarked_payloads_when_safe_traces_are_visible(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    captured: dict[str, Any] = {}
+
+    def client_factory(**values: Any) -> Client:
+        captured.update(values)
+        return cast(Client, _LangSmithClientRecorder())
+
+    monkeypatch.setattr("job_notifier.observability.tracing.Client", client_factory)
+    settings = Settings(
+        environment="test",
+        langsmith=LangSmithSettings(
+            _env_file=None,
+            tracing=True,
+            api_key="langsmith-secret",
+            hide_inputs=False,
+            hide_outputs=False,
+        ),
+    )
+
+    create_job_search_graph_runner(settings)
+
+    input_filter = captured["hide_inputs"]
+    output_filter = captured["hide_outputs"]
+    assert callable(input_filter)
+    assert callable(output_filter)
+    safe_payload = safe_website_fetch_inputs(
+        {"url": "https://portfolio.example.test/about?token=secret"}
+    )
+    assert input_filter({"generated_queries": ["private query"]}) == {}
+    assert output_filter({"error_message": "private failure"}) == {}
+    assert input_filter(safe_payload) == safe_payload
+
+
 def test_privacy_processors_drop_profile_query_and_error_content() -> None:
     secret = "private@example.test senior Python engineer"
     profile = CandidateProfile(
@@ -278,6 +325,9 @@ def test_privacy_processors_drop_profile_query_and_error_content() -> None:
         "graph_output": safe_graph_output(
             {"status": "failed", "error_message": secret, "error_code": "safe_code"}
         ),
+        "website_input": safe_website_fetch_inputs(
+            {"url": "https://portfolio.example.test/about?token=secret#bio"}
+        ),
     }
 
     serialized = json.dumps(projected)
@@ -287,6 +337,7 @@ def test_privacy_processors_drop_profile_query_and_error_content() -> None:
     assert "Private address" not in serialized
     assert projected["query_output"]["query_ids"] == [str(_QUERY_ID)]
     assert projected["graph_output"]["error_code"] == "safe_code"
+    assert projected["website_input"]["website_url"] == ("https://portfolio.example.test/about")
 
 
 def test_all_external_boundaries_are_langsmith_traceable() -> None:
@@ -298,10 +349,55 @@ def test_all_external_boundaries_are_langsmith_traceable() -> None:
         JobScoringService._score_one,
         AdzunaProvider.search,
         WebsiteParser.parse,
+        PersonalizationService._ingest_website,
         send_notification,
     )
 
     assert all(is_traceable_function(boundary) for boundary in boundaries)
+
+
+@pytest.mark.asyncio
+async def test_failed_website_trace_identifies_safe_url_and_reason() -> None:
+    async def public_resolver(host: str, port: int) -> tuple[str, ...]:
+        del host, port
+        return ("93.184.216.34",)
+
+    http_client = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda request: httpx.Response(404, request=request))
+    )
+    parser = WebsiteParser(
+        client=http_client,
+        max_bytes=10_000,
+        max_characters=10_000,
+        max_redirects=1,
+        retry_attempts=1,
+        address_resolver=public_resolver,
+    )
+    client = _LangSmithClientRecorder()
+    try:
+        with (
+            tracing_context(
+                enabled=True,
+                client=cast(Client, client),
+                project_name="job-notifier-test",
+            ),
+            pytest.raises(WebsiteFetchError, match="HTTP 404"),
+        ):
+            await parser.parse("https://portfolio.example.test/about?token=do-not-trace#bio")
+    finally:
+        await http_client.aclose()
+
+    assert client.created[0]["inputs"] == {
+        "trace_schema": "website.fetch.input.v1",
+        "website_url": "https://portfolio.example.test/about",
+    }
+    assert client.updated[0]["outputs"] == {
+        "trace_schema": "website.fetch.error.v1",
+        "status": "failed",
+        "error_type": "WebsiteFetchError",
+        "reason": "website returned HTTP 404",
+    }
+    assert client.updated[0]["error"] == "website.fetch failed: website returned HTTP 404"
 
 
 def test_openai_usage_is_attached_without_prompt_or_response_content(

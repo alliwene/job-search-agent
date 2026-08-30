@@ -7,6 +7,7 @@ from openai import AsyncOpenAI, OpenAIError
 from job_notifier.domain.models import ExtractedResumeProfile, ExtractedWebsiteProfile
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
+    safe_profile_extraction_error,
     safe_profile_extraction_inputs,
     safe_profile_extraction_output,
 )
@@ -80,6 +81,7 @@ class OpenAIProfileExtractor:
         run_type="llm",
         process_inputs=safe_profile_extraction_inputs,
         process_outputs=safe_profile_extraction_output,
+        process_error=safe_profile_extraction_error,
     )
     async def extract_resume(self, text: str) -> ExtractedResumeProfile:
         if not text.strip():
@@ -109,6 +111,7 @@ class OpenAIProfileExtractor:
         run_type="llm",
         process_inputs=safe_profile_extraction_inputs,
         process_outputs=safe_profile_extraction_output,
+        process_error=safe_profile_extraction_error,
     )
     async def extract_website(self, text: str) -> ExtractedWebsiteProfile:
         if not text.strip():
