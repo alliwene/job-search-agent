@@ -5,15 +5,16 @@ from pathlib import Path
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 
-def test_dockerfile_cache_mounts_have_explicit_ids() -> None:
+def test_shared_dockerfile_avoids_service_specific_railway_cache_mounts() -> None:
     dockerfile_lines = (PROJECT_ROOT / "Dockerfile").read_text().splitlines()
-    missing_ids = [
+    cache_mount_lines = [
         line_number
         for line_number, line in enumerate(dockerfile_lines, start=1)
-        if line.startswith("RUN --mount=type=cache,") and "id=" not in line
+        if "--mount=type=cache" in line
     ]
 
-    assert not missing_ids, (
-        "Railway requires an explicit id= on Dockerfile cache mounts; "
-        f"missing on lines {missing_ids}"
+    assert not cache_mount_lines, (
+        "Railway cache mounts require a literal service-specific cacheKey prefix, but this "
+        "Dockerfile is shared by multiple services; remove mounts on lines "
+        f"{cache_mount_lines} and rely on Docker layer caching"
     )
