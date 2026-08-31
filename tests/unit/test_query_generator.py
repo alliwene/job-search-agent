@@ -87,21 +87,23 @@ async def test_query_generator_uses_bounded_structured_output_without_identifier
     assert "user_id" not in payload["candidate_profile"]
     assert len(queries) == 1
     assert queries[0].query_id == UUID(int=10)
+    assert queries[0].terms == "Applied AI Engineer"
     assert queries[0].target_title == "Applied AI Engineer"
 
 
 @pytest.mark.asyncio
 async def test_query_generator_deduplicates_equivalent_provider_output() -> None:
-    duplicate = GeneratedSearchQuery(
+    first = GeneratedSearchQuery(
         terms="Senior Data Scientist GenAI",
         target_title="Senior Data Scientist",
         remote_only=True,
         rationale="Matches desired role.",
     )
+    second = first.model_copy(update={"terms": "Senior Data Scientist Python LLM"})
     generator = OpenAISearchQueryGenerator(
         client=cast(
             AsyncOpenAI,
-            _FakeClient(GeneratedSearchQuerySet(queries=(duplicate, duplicate))),
+            _FakeClient(GeneratedSearchQuerySet(queries=(first, second))),
         ),
         model_name="query-model",
     )
@@ -113,6 +115,7 @@ async def test_query_generator_deduplicates_equivalent_provider_output() -> None
     )
 
     assert len(queries) == 1
+    assert queries[0].terms == "Senior Data Scientist"
 
 
 @pytest.mark.asyncio

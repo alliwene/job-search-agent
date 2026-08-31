@@ -106,7 +106,7 @@ class HimalayasProvider:
         """Search jobs that allow the configured country, including worldwide roles."""
         country = request.country or self._default_country
         parameters = {
-            "q": request.query.terms,
+            "q": request.query.target_title,
             "country": country,
             "exclude_worldwide": "false",
             "sort": "recent",

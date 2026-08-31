@@ -23,7 +23,7 @@ from job_notifier.observability.privacy import (
 )
 from job_notifier.observability.usage import record_openai_response_usage
 
-OPENAI_QUERY_GENERATOR_VERSION = "openai_responses_structured_v1"
+OPENAI_QUERY_GENERATOR_VERSION = "openai_responses_structured_v2"
 
 
 class QueryGenerationError(JobNotifierError):
@@ -147,13 +147,17 @@ class OpenAISearchQueryGenerator:
         unique: dict[tuple[str, str | None, bool], GeneratedSearchQuery] = {}
         for query in generated.queries:
             key = (
-                query.terms.casefold(),
+                query.target_title.casefold(),
                 query.location.casefold() if query.location else None,
                 query.remote_only,
             )
             unique.setdefault(key, query)
         return tuple(
-            SearchQuery(query_id=self._uuid_factory(), **query.model_dump())
+            SearchQuery(
+                query_id=self._uuid_factory(),
+                terms=query.target_title,
+                **query.model_dump(exclude={"terms"}),
+            )
             for query in tuple(unique.values())[:max_queries]
         )
 

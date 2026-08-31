@@ -144,16 +144,13 @@ class SerpApiProvider:
     async def search(self, request: JobSearchRequest) -> tuple[RawJob, ...]:
         """Search localized Google Jobs results with one SerpApi credit."""
         country = request.country or self._default_country
-        terms = request.query.terms
-        if request.query.remote_only and "remote" not in terms.casefold():
-            terms = f"{terms} remote"
         location = request.query.location
         if location is None or location.casefold() in {"remote", "worldwide"}:
             location = self._default_location if country == self._default_country else country
         parameters = {
             "engine": "google_jobs",
             "api_key": self._api_key,
-            "q": terms,
+            "q": request.query.target_title,
             "location": location,
             "gl": country.casefold(),
             "hl": self._language,

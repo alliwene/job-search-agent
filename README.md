@@ -76,8 +76,9 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   dependencies enter through typed LangGraph runtime context rather than global or mutable state.
 - Small JSON-safe graph state containing profile/job/notification references, routing status,
   timestamps, and warnings; full domain objects remain in a run-scoped artifact workspace.
-- Structured OpenAI query generation with the versioned `generate_queries_v1` prompt, explicit
-  provider-side storage disablement, duplicate removal, and system/user query caps.
+- Structured OpenAI title planning with the versioned `generate_queries_v2` prompt, deterministic
+  title-only provider terms, explicit provider-side storage disablement, duplicate removal, and
+  system/user query caps.
 - Real graph stages for search, normalization, deduplication, hard filtering, semantic scoring,
   deterministic ranking/selection, atomic history persistence, notification coordination, and
   final run status.

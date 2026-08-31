@@ -127,15 +127,12 @@ class AdzunaProvider:
         """Search Adzuna and validate every result before it leaves the adapter."""
         country = (request.country or self._default_country).casefold()
         endpoint = f"{self._base_url}/v1/api/jobs/{country}/search/1"
-        terms = request.query.terms
-        if request.query.remote_only and "remote" not in terms.casefold():
-            terms = f"{terms} remote"
         parameters: dict[str, str | int] = {
             "app_id": self._app_id,
             "app_key": self._app_key,
             "content-type": "application/json",
             "results_per_page": request.max_results,
-            "what": terms,
+            "what": request.query.target_title,
         }
         if request.query.location:
             parameters["where"] = request.query.location

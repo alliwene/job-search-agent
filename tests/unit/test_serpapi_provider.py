@@ -74,7 +74,7 @@ async def test_serpapi_translates_remote_job_and_relative_posted_time() -> None:
             clock=lambda: _NOW,
         ).search(_request())
 
-    assert requests[0].url.params["q"] == "Python Engineer remote"
+    assert requests[0].url.params["q"] == "Python Engineer"
     assert requests[0].url.params["location"] == "Nigeria"
     assert jobs[0].country == "NG"
     assert jobs[0].remote_type is WorkArrangement.REMOTE

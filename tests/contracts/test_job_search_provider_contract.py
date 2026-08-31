@@ -201,18 +201,18 @@ async def test_provider_translates_the_common_request_contract(
     request = provider_case.requests[0]
     if provider_case.provider.name == "adzuna":
         assert request.url.path == "/v1/api/jobs/gb/search/1"
-        assert request.url.params["what"] == "Applied AI Engineer Python"
+        assert request.url.params["what"] == "Applied AI Engineer"
         assert request.url.params["where"] == "London"
         assert request.url.params["results_per_page"] == "1"
     elif provider_case.provider.name == "serpapi":
         assert request.url.path == "/search.json"
         assert request.url.params["engine"] == "google_jobs"
-        assert request.url.params["q"] == "Applied AI Engineer Python"
+        assert request.url.params["q"] == "Applied AI Engineer"
         assert request.url.params["location"] == "London"
         assert request.url.params["gl"] == "gb"
     else:
         assert request.url.path == "/jobs/api/search"
-        assert request.url.params["q"] == "Applied AI Engineer Python"
+        assert request.url.params["q"] == "Applied AI Engineer"
         assert request.url.params["country"] == "GB"
         assert request.url.params["exclude_worldwide"] == "false"
 

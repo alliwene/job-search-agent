@@ -39,6 +39,27 @@ async def test_provider_requires_credentials() -> None:
 
 
 @pytest.mark.asyncio
+async def test_provider_keeps_remote_search_query_title_only() -> None:
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json={"results": []})
+
+    request = _request().model_copy(
+        update={"query": _request().query.model_copy(update={"remote_only": True})}
+    )
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        await AdzunaProvider(
+            client=client,
+            app_id="test-id",
+            app_key="test-key",
+        ).search(request)
+
+    assert requests[0].url.params["what"] == "Python Engineer"
+
+
+@pytest.mark.asyncio
 async def test_search_factory_requires_credentials_when_adzuna_is_enabled() -> None:
     settings = Settings(search=SearchSettings(adzuna_enabled=True))
 

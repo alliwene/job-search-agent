@@ -803,7 +803,12 @@ Each node should be small.
 
 # 17. Query Generation
 
-The LLM should generate structured queries.
+The LLM should generate a bounded plan of conventional target titles and optional location/remote
+hypotheses. Provider retrieval should optimize for recall: application code must set `terms` to
+exactly `target_title`, regardless of any extra keywords returned by the model. Skills,
+technologies, qualifications, industries, locations, and remote-work wording belong in their
+structured fields or in downstream hard filtering and semantic scoring, not in provider query
+terms.
 
 Model:
 
@@ -820,11 +825,17 @@ class SearchQuery(BaseModel):
 Example outputs:
 
 ```text
-"Senior Data Scientist" "Generative AI"
-"Machine Learning Engineer" LLM Python
-"Applied AI Engineer" Azure
-"Senior NLP Engineer" remote
+Senior Data Scientist
+Machine Learning Engineer
+Applied AI Engineer
+Senior NLP Engineer
 ```
+
+Equivalent title aliases may be separate queries, but two generated queries with the same title,
+location, and remote flag are duplicates even when the model proposes different keyword bundles.
+Provider adapters must use `target_title` as their keyword query and use separate provider
+parameters for geography. They must not append `remote` to the query string; work-arrangement
+preferences are applied after retrieval by deterministic hard filters.
 
 Configuration:
 
@@ -1897,7 +1908,7 @@ Prompts must be named and versioned.
 Examples:
 
 ```text
-generate_queries_v1
+generate_queries_v2
 extract_resume_v1
 extract_website_v1
 score_job_v1
