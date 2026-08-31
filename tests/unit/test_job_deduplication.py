@@ -46,6 +46,7 @@ def test_same_provider_external_id_wins_over_changed_content() -> None:
     result = JobDeduplicator().deduplicate((first, changed))
 
     assert result.jobs == (first,)
+    assert result.duplicates[0].occurrence_index == 1
     assert result.duplicates[0].reason is DuplicateReason.PROVIDER_EXTERNAL_ID
     assert result.duplicates[0].matched_historical is False
 
@@ -91,6 +92,7 @@ def test_historical_match_is_not_returned_as_a_new_canonical_job() -> None:
     result = JobDeduplicator().deduplicate((rediscovered,), historical_jobs=(historical,))
 
     assert result.jobs == ()
+    assert result.duplicates[0].occurrence_index == 0
     assert result.duplicates[0].canonical_job_id == historical.id
     assert result.duplicates[0].matched_historical is True
 

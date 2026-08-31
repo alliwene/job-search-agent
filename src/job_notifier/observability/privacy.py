@@ -424,7 +424,7 @@ def safe_notification_output(output: object) -> dict[str, object]:
 def safe_graph_output(output: object) -> dict[str, object]:
     """Reduce graph output to status and aggregate reference counts."""
     state = output if isinstance(output, dict) else {}
-    return safe_trace_payload(
+    payload = safe_trace_payload(
         "job_search.output.v1",
         status=state.get("status"),
         query_count=len(state.get("generated_queries", ())),
@@ -433,6 +433,11 @@ def safe_graph_output(output: object) -> dict[str, object]:
         notification_count=len(state.get("notification_ids", ())),
         error_code=state.get("error_code"),
     )
+    for key in ("error_stage", "error_type", "error_reason"):
+        value = state.get(key)
+        if isinstance(value, str) and value:
+            payload[key] = value
+    return payload
 
 
 def _safe_website_url(value: object) -> str | None:

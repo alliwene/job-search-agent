@@ -34,6 +34,14 @@ class QuerySearchArtifacts:
     started_at: datetime
 
 
+@dataclass(frozen=True, slots=True)
+class NormalizedJobOccurrence:
+    """One normalized listing together with the query that discovered it."""
+
+    query_id: UUID
+    job: JobPosting
+
+
 @dataclass(slots=True)
 class RunArtifacts:
     """Full transient values addressed by the small graph-state references."""
@@ -44,9 +52,8 @@ class RunArtifacts:
     queries: tuple[SearchQuery, ...] = ()
     queries_created_at: datetime | None = None
     query_searches: tuple[QuerySearchArtifacts, ...] = ()
-    normalized_jobs: tuple[JobPosting, ...] = ()
+    normalized_job_occurrences: tuple[NormalizedJobOccurrence, ...] = ()
     normalization_failures: tuple[NormalizationFailure, ...] = ()
-    job_query_ids: dict[UUID, UUID] = field(default_factory=dict)
     deduplication: DeduplicationResult | None = None
     filter_decisions: tuple[FilterDecision, ...] = ()
     scored_jobs: tuple[ScoredJob, ...] = ()
@@ -58,6 +65,11 @@ class RunArtifacts:
     persisted: bool = False
     notification_ids: tuple[UUID, ...] = ()
     notifications_sent: int = 0
+
+    @property
+    def normalized_jobs(self) -> tuple[JobPosting, ...]:
+        """Return normalized jobs in discovery-occurrence order."""
+        return tuple(occurrence.job for occurrence in self.normalized_job_occurrences)
 
     def require_profile(self) -> tuple[CandidateProfile, SearchPreferences]:
         """Return loaded profile data or fail on an invalid graph transition."""

@@ -71,6 +71,16 @@ class _ProfileLoader:
 
 
 class _QueryGenerator:
+    def __init__(self, queries: tuple[SearchQuery, ...] | None = None) -> None:
+        self._queries = queries or (
+            SearchQuery(
+                query_id=_QUERY_ID,
+                terms="Applied AI Engineer Python",
+                target_title="Applied AI Engineer",
+                rationale="Matches explicit preferences.",
+            ),
+        )
+
     async def generate(
         self,
         *,
@@ -79,14 +89,7 @@ class _QueryGenerator:
         max_queries: int,
     ) -> tuple[SearchQuery, ...]:
         del profile, preferences, max_queries
-        return (
-            SearchQuery(
-                query_id=_QUERY_ID,
-                terms="Applied AI Engineer Python",
-                target_title="Applied AI Engineer",
-                rationale="Matches explicit preferences.",
-            ),
-        )
+        return self._queries
 
 
 class _Provider:
@@ -148,11 +151,14 @@ class _Scorer:
 
 
 class _HistoryStore:
-    def __init__(self) -> None:
+    def __init__(self, *, error: Exception | None = None) -> None:
+        self._error = error
         self.histories: list[SearchHistory] = []
         self.final_runs: list[SearchRun] = []
 
     async def persist(self, history: SearchHistory) -> None:
+        if self._error is not None:
+            raise self._error
         assert history.run.status is SearchRunStatus.RUNNING
         self.histories.append(history)
 
@@ -243,10 +249,12 @@ async def _invoke(
     scoring_failures: frozenset[str] = frozenset(),
     profile_error: Exception | None = None,
     notifications: _Notifications | None = None,
+    queries: tuple[SearchQuery, ...] | None = None,
+    history_error: Exception | None = None,
     run_id: int = 100,
     langsmith_trace_id: UUID | None = None,
 ) -> tuple[JobSearchState, _HistoryStore, _Scorer]:
-    history = _HistoryStore()
+    history = _HistoryStore(error=history_error)
     scorer = _Scorer(scores, failures=scoring_failures)
     search = JobSearchService(
         registry=ProviderRegistry(
@@ -269,7 +277,7 @@ async def _invoke(
         trigger_type=TriggerType.MANUAL,
         services=ServiceContainer(
             profiles=_ProfileLoader(preferences=preferences, error=profile_error),
-            query_generator=_QueryGenerator(),
+            query_generator=_QueryGenerator(queries),
             search=search,
             scoring=scoring,
             history=history,
@@ -340,6 +348,77 @@ async def test_persisted_run_retains_langsmith_root_trace_id() -> None:
     )
 
     assert history.histories[0].run.langsmith_trace_id == str(trace_id)
+
+
+@pytest.mark.asyncio
+async def test_repeated_job_across_queries_retains_each_discovery_occurrence() -> None:
+    second_query_id = UUID(int=6)
+    queries = (
+        SearchQuery(
+            query_id=_QUERY_ID,
+            terms="Applied AI Engineer",
+            target_title="Applied AI Engineer",
+            rationale="Primary title search.",
+        ),
+        SearchQuery(
+            query_id=second_query_id,
+            terms="Applied AI Engineer",
+            target_title="Applied AI Engineer",
+            remote_only=True,
+            rationale="Remote title search.",
+        ),
+    )
+
+    state, history, _ = await _invoke(
+        providers=(_Provider("working", jobs=(_raw("repeated"),)),),
+        queries=queries,
+        scores={"repeated": 92},
+        notifications=_Notifications(
+            NotificationDispatch(notification_ids=(_NOTIFICATION_ID,), sent_count=1)
+        ),
+        run_id=107,
+    )
+
+    persisted = history.histories[0]
+    assert state["status"] == "success"
+    assert persisted.run.jobs_received == 2
+    assert persisted.run.jobs_normalized == 2
+    assert persisted.run.jobs_duplicate == 1
+    assert len(persisted.canonical_jobs) == 1
+    assert [observation.search_query_id for observation in persisted.observations] == [
+        _QUERY_ID,
+        second_query_id,
+    ]
+    assert [observation.duplicate_reason is not None for observation in persisted.observations] == [
+        False,
+        True,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_persistence_failure_reports_safe_stage_and_type(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    private_detail = "private database response must not be logged"
+
+    state, history, _ = await _invoke(
+        providers=(_Provider("working", jobs=(_raw("selected"),)),),
+        history_error=RuntimeError(private_detail),
+        run_id=108,
+    )
+
+    assert state["status"] == "failed"
+    assert state["error_code"] == "history_persistence_failed"
+    assert state["error_stage"] == "database"
+    assert state["error_type"] == "RuntimeError"
+    assert history.histories == []
+    matching = [
+        record for record in caplog.records if record.message == "history_persistence_failed"
+    ]
+    assert len(matching) == 1
+    assert getattr(matching[0], "failure_stage", None) == "database"
+    assert getattr(matching[0], "error_type", None) == "RuntimeError"
+    assert private_detail not in caplog.text
 
 
 @pytest.mark.asyncio

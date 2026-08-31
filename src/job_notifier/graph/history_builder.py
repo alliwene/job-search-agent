@@ -56,17 +56,18 @@ def build_search_history(state: JobSearchState, context: RunContext) -> SearchHi
 
     deduplication = artifacts.deduplication
     canonical_jobs = deduplication.jobs if deduplication is not None else ()
-    duplicate_by_observed_id = (
-        {match.duplicate_job.id: match for match in deduplication.duplicates}
+    duplicate_by_occurrence_index = (
+        {match.occurrence_index: match for match in deduplication.duplicates}
         if deduplication is not None
         else {}
     )
     observations = []
     observed_at = context.clock()
-    for job in artifacts.normalized_jobs:
-        query_id = artifacts.job_query_ids[job.id]
+    for occurrence_index, occurrence in enumerate(artifacts.normalized_job_occurrences):
+        job = occurrence.job
+        query_id = occurrence.query_id
         provider_run_id = provider_run_ids[(query_id, job.source)]
-        duplicate = duplicate_by_observed_id.get(job.id)
+        duplicate = duplicate_by_occurrence_index.get(occurrence_index)
         observations.append(
             JobObservation(
                 id=context.uuid_factory(),
@@ -124,7 +125,7 @@ def build_search_history(state: JobSearchState, context: RunContext) -> SearchHi
         queries_generated=len(queries),
         jobs_received=sum(item.jobs_received for item in provider_runs),
         jobs_normalized=len(observations),
-        jobs_duplicate=len(duplicate_by_observed_id),
+        jobs_duplicate=len(duplicate_by_occurrence_index),
         jobs_filtered_out=sum(not item.result.accepted for item in filter_results),
         jobs_scored=len(evaluations),
         jobs_selected=len(selected_ids),

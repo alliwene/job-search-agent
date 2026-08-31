@@ -24,7 +24,7 @@ class JobDeduplicator:
 
         unique_jobs: list[JobPosting] = []
         duplicates: list[DuplicateMatch] = []
-        for job in jobs:
+        for occurrence_index, job in enumerate(jobs):
             match = next(
                 (
                     (reason, evidence_index[(reason, value)])
@@ -41,6 +41,7 @@ class JobDeduplicator:
             reason, canonical_job = match
             duplicates.append(
                 DuplicateMatch(
+                    occurrence_index=occurrence_index,
                     duplicate_job=job,
                     canonical_job_id=canonical_job.id,
                     reason=reason,

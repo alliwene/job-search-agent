@@ -52,10 +52,15 @@ class NormalizedJobsResult:
 class DuplicateMatch:
     """A duplicate listing mapped to its retained canonical job."""
 
+    occurrence_index: int
     duplicate_job: JobPosting
     canonical_job_id: UUID
     reason: DuplicateReason
     matched_historical: bool
+
+    def __post_init__(self) -> None:
+        if self.occurrence_index < 0:
+            raise ValueError("occurrence_index cannot be negative")
 
     @property
     def duplicate_job_id(self) -> UUID:

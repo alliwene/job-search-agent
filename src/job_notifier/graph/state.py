@@ -25,6 +25,9 @@ class JobSearchState(TypedDict, total=False):
     status: str
     error_code: str
     error_message: str
+    error_stage: str
+    error_type: str
+    error_reason: str
     persisted: bool
     notification_status: str
 
