@@ -29,6 +29,12 @@ _RELATIVE_AGE = re.compile(
     r"^(?P<count>\d+)\+?\s+(?P<unit>minute|hour|day|week|month)s?\s+ago$",
     re.IGNORECASE,
 )
+_SENSITIVE_ERROR_VALUE = re.compile(
+    r"\b(?P<name>api[_ -]?key|authorization|access[_ -]?token)"
+    r"(?P<separator>\s*(?:=|:)\s*)(?P<value>[^&\s,;]+)",
+    re.IGNORECASE,
+)
+_MAX_ERROR_DETAIL_LENGTH = 300
 
 Clock = Callable[[], datetime]
 
@@ -60,9 +66,29 @@ class _SerpApiJob(_SerpApiModel):
     detected_extensions: _DetectedExtensions = Field(default_factory=_DetectedExtensions)
 
 
+class _SerpApiSearchMetadata(_SerpApiModel):
+    status: str | None = Field(default=None, min_length=1, max_length=50)
+
+
 class _SerpApiSearchResponse(_SerpApiModel):
+    search_metadata: _SerpApiSearchMetadata = Field(default_factory=_SerpApiSearchMetadata)
     jobs_results: tuple[JsonValue, ...] = ()
     error: str | None = None
+
+
+def _api_error_message(*, error: str | None, status: str | None) -> str:
+    message = "SerpApi returned an API error"
+    if error:
+        detail = " ".join(error.split())
+        detail = _SENSITIVE_ERROR_VALUE.sub(
+            lambda match: f"{match.group('name')}{match.group('separator')}[redacted]",
+            detail,
+        )
+        if detail:
+            return f"{message}: {detail[:_MAX_ERROR_DETAIL_LENGTH]}"
+    if status:
+        return f"{message} (status {status})"
+    return message
 
 
 class SerpApiProvider:
@@ -135,8 +161,18 @@ class SerpApiProvider:
         body = await self._request(parameters)
         try:
             payload = _SerpApiSearchResponse.model_validate(json.loads(body))
-            if payload.error:
-                raise ProviderResponseError("SerpApi returned an API error")
+            status = (
+                payload.search_metadata.status.casefold()
+                if payload.search_metadata.status is not None
+                else None
+            )
+            if (status is not None and status != "success") or (payload.error and status is None):
+                raise ProviderResponseError(
+                    _api_error_message(
+                        error=payload.error,
+                        status=payload.search_metadata.status,
+                    )
+                )
             jobs: list[RawJob] = []
             for value in payload.jobs_results:
                 if len(jobs) >= request.max_results:

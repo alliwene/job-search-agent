@@ -133,6 +133,39 @@ async def test_serpapi_keeps_valid_jobs_when_one_result_is_incomplete() -> None:
 
 
 @pytest.mark.asyncio
+async def test_serpapi_treats_successful_empty_results_as_success() -> None:
+    response = {
+        "search_metadata": {"status": "Success"},
+        "jobs_results": [],
+        "error": "Google hasn't returned any results for this query.",
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+    ) as client:
+        jobs = await SerpApiProvider(client=client, api_key="secret").search(_request())
+
+    assert jobs == ()
+
+
+@pytest.mark.asyncio
+async def test_serpapi_reports_safe_detail_for_failed_search() -> None:
+    response = {
+        "search_metadata": {"status": "Error"},
+        "error": "Invalid location parameter; api_key=private-key",
+    }
+
+    async with httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json=response))
+    ) as client:
+        with pytest.raises(ProviderResponseError) as captured:
+            await SerpApiProvider(client=client, api_key="secret").search(_request())
+
+    assert "Invalid location parameter" in str(captured.value)
+    assert "private-key" not in str(captured.value)
+
+
+@pytest.mark.asyncio
 async def test_serpapi_requires_key_and_classifies_timeout_and_api_error() -> None:
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda _: httpx.Response(200))
