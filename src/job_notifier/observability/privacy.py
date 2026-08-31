@@ -21,6 +21,153 @@ _INCLUDE_PROVIDER_SEARCH_CONTENT = ContextVar(
     default=False,
 )
 
+_WORKFLOW_STAGE_FIELDS: dict[str, frozenset[str]] = {
+    "pipeline.normalize.input.v1": frozenset(
+        {"raw_job_count", "query_count", "provider_run_count"}
+    ),
+    "pipeline.normalize.output.v1": frozenset(
+        {
+            "status",
+            "normalized_job_count",
+            "normalization_failure_count",
+            "failure_code_counts",
+            "error_code",
+        }
+    ),
+    "pipeline.deduplicate.input.v1": frozenset({"normalized_job_count", "historical_job_count"}),
+    "pipeline.deduplicate.output.v1": frozenset(
+        {
+            "status",
+            "canonical_job_count",
+            "duplicate_job_count",
+            "historical_duplicate_count",
+            "duplicate_reason_counts",
+            "error_code",
+        }
+    ),
+    "pipeline.filter.input.v1": frozenset({"canonical_job_count"}),
+    "pipeline.filter.output.v1": frozenset(
+        {
+            "status",
+            "accepted_job_count",
+            "rejected_job_count",
+            "rejection_reason_counts",
+            "error_code",
+        }
+    ),
+    "pipeline.score.input.v1": frozenset({"accepted_job_count"}),
+    "pipeline.score.output.v1": frozenset(
+        {
+            "status",
+            "scored_job_count",
+            "scoring_failure_count",
+            "failure_code_counts",
+            "score_min",
+            "score_max",
+            "score_average",
+            "error_code",
+        }
+    ),
+    "pipeline.rank_select.input.v1": frozenset({"scored_job_count"}),
+    "pipeline.rank_select.output.v1": frozenset(
+        {
+            "status",
+            "ranked_job_count",
+            "selected_job_count",
+            "selected_job_ids",
+            "selected_scores",
+            "error_code",
+        }
+    ),
+    "pipeline.persist.input.v1": frozenset(
+        {
+            "query_count",
+            "provider_run_count",
+            "normalized_job_count",
+            "canonical_job_count",
+            "scored_job_count",
+            "selected_job_count",
+        }
+    ),
+    "pipeline.persist.output.v1": frozenset(
+        {
+            "status",
+            "persisted",
+            "error_code",
+            "error_stage",
+            "error_type",
+            "error_reason",
+        }
+    ),
+    "pipeline.finalize.input.v1": frozenset(
+        {
+            "requested_status",
+            "persisted",
+            "notification_count",
+            "partial_failure_codes",
+            "error_code",
+        }
+    ),
+    "pipeline.finalize.output.v1": frozenset(
+        {
+            "status",
+            "notifications_sent",
+            "error_code",
+            "error_stage",
+            "error_type",
+        }
+    ),
+}
+
+_GRAPH_STATE_COLLECTIONS = {
+    "generated_queries": "query_count",
+    "raw_job_refs": "raw_job_count",
+    "normalized_job_ids": "normalized_job_count",
+    "candidate_job_ids": "candidate_job_count",
+    "scored_job_ids": "scored_job_count",
+    "selected_job_ids": "selected_job_count",
+    "notification_ids": "notification_count",
+}
+_GRAPH_STATE_ANCHORS = frozenset(
+    {
+        *_GRAPH_STATE_COLLECTIONS,
+        "completed_nodes",
+        "profile_id",
+        "profile_version",
+        "persisted",
+        "notification_status",
+        "error_code",
+    }
+)
+_GRAPH_STATE_SCALARS = frozenset(
+    {
+        "profile_id",
+        "profile_version",
+        "status",
+        "error_code",
+        "error_stage",
+        "error_type",
+        "persisted",
+        "notification_status",
+    }
+)
+_GRAPH_NODE_NAMES = frozenset(
+    {
+        "load_profile",
+        "generate_queries",
+        "search",
+        "normalize",
+        "deduplicate",
+        "filter",
+        "score",
+        "rank_select",
+        "persist",
+        "notify",
+        "finalize",
+    }
+)
+_GRAPH_ROUTE_NAMES = frozenset({*_GRAPH_NODE_NAMES, "__end__"})
+
 
 class _ProfileExtractionFailure(Protocol):
     error_code: str
@@ -38,9 +185,65 @@ def safe_trace_payload(schema: str, **values: object) -> dict[str, object]:
 
 
 def retain_safe_trace_payload(payload: dict[str, Any]) -> dict[str, Any]:
-    """Retain only projections explicitly marked safe by this module."""
+    """Retain marked projections or a sanitized LangGraph state/route summary."""
     schema = payload.get(_TRACE_SCHEMA_KEY)
-    return payload if isinstance(schema, str) and schema else {}
+    if isinstance(schema, str) and schema:
+        return payload
+    graph_state = _find_graph_state(payload)
+    if graph_state is not None:
+        return _safe_graph_state_summary(graph_state)
+    route = payload.get("output")
+    if len(payload) == 1 and isinstance(route, str) and route in _GRAPH_ROUTE_NAMES:
+        return safe_trace_payload("job_search.route.output.v1", next_node=route)
+    return {}
+
+
+def safe_workflow_stage_payload(
+    schema: str,
+    values: dict[str, object],
+) -> dict[str, object]:
+    """Allow only schema-specific aggregate fields on internal workflow spans."""
+    allowed_fields = _WORKFLOW_STAGE_FIELDS.get(schema)
+    if allowed_fields is None:
+        raise ValueError(f"unsupported workflow trace schema: {schema}")
+    return safe_trace_payload(
+        schema,
+        **{key: value for key, value in values.items() if key in allowed_fields},
+    )
+
+
+def _find_graph_state(payload: dict[str, Any]) -> dict[str, Any] | None:
+    """Find a graph-state mapping without traversing arbitrary nested trace content."""
+    if _GRAPH_STATE_ANCHORS.intersection(payload):
+        return payload
+    if len(payload) != 1:
+        return None
+    nested = next(iter(payload.values()), None)
+    if isinstance(nested, dict) and _GRAPH_STATE_ANCHORS.intersection(nested):
+        return nested
+    return None
+
+
+def _safe_graph_state_summary(state: dict[str, Any]) -> dict[str, object]:
+    """Reduce an automatic LangGraph payload to identifiers, counts, and stable codes."""
+    summary: dict[str, object] = {}
+    for source, target in _GRAPH_STATE_COLLECTIONS.items():
+        value = state.get(source)
+        if isinstance(value, Sequence) and not isinstance(value, (str, bytes)):
+            summary[target] = len(value)
+    completed_nodes = state.get("completed_nodes")
+    if isinstance(completed_nodes, Sequence) and not isinstance(completed_nodes, (str, bytes)):
+        summary["completed_nodes"] = [
+            node for node in completed_nodes if isinstance(node, str) and node in _GRAPH_NODE_NAMES
+        ]
+    for key in _GRAPH_STATE_SCALARS:
+        value = state.get(key)
+        if isinstance(value, (str, int, bool)) or (value is None and key in state):
+            summary[key] = value
+    warnings = state.get("warnings")
+    if isinstance(warnings, Sequence) and not isinstance(warnings, (str, bytes)):
+        summary["warning_count"] = len(warnings)
+    return safe_trace_payload("job_search.state.v1", **summary)
 
 
 @contextmanager

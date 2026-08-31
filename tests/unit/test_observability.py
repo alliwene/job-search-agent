@@ -42,6 +42,7 @@ from job_notifier.observability.privacy import (
     safe_website_fetch_inputs,
     safe_website_ingestion_error,
 )
+from job_notifier.observability.stage_tracing import trace_workflow_stage
 from job_notifier.observability.tracing import (
     JobSearchGraphRunner,
     TraceConfiguration,
@@ -156,6 +157,40 @@ class _InvalidStructuredResponses:
 class _InvalidStructuredClient:
     def __init__(self) -> None:
         self.responses = _InvalidStructuredResponses()
+
+
+@pytest.mark.asyncio
+async def test_workflow_stage_trace_exports_only_explicit_safe_summaries() -> None:
+    client = _LangSmithClientRecorder()
+
+    with tracing_context(
+        enabled=True,
+        client=cast(Client, client),
+        project_name="job-notifier-test",
+    ):
+        async with trace_workflow_stage(
+            "pipeline.normalize",
+            input_schema="pipeline.normalize.input.v1",
+            output_schema="pipeline.normalize.output.v1",
+            inputs={"raw_job_count": 3, "private_profile": "must not be traced"},
+        ) as stage:
+            stage.add_outputs(
+                status="success",
+                normalized_job_count=2,
+                private_description="must not be traced",
+            )
+
+    assert client.created[0]["inputs"] == {
+        "trace_schema": "pipeline.normalize.input.v1",
+        "raw_job_count": 3,
+    }
+    assert client.created[0]["name"] == "pipeline.normalize"
+    assert client.created[0]["run_type"] == "tool"
+    assert client.updated[0]["outputs"] == {
+        "trace_schema": "pipeline.normalize.output.v1",
+        "status": "success",
+        "normalized_job_count": 2,
+    }
 
 
 def _context(*, trace_id: UUID | None = None) -> RunContext:
@@ -352,8 +387,15 @@ def test_runner_client_drops_unmarked_payloads_when_safe_traces_are_visible(
     safe_payload = safe_website_fetch_inputs(
         {"url": "https://portfolio.example.test/about?token=secret"}
     )
-    assert input_filter({"generated_queries": ["private query"]}) == {}
+    assert input_filter({"generated_queries": ["private query"]}) == {
+        "trace_schema": "job_search.state.v1",
+        "query_count": 1,
+    }
     assert output_filter({"error_message": "private failure"}) == {}
+    assert output_filter({"output": "normalize"}) == {
+        "trace_schema": "job_search.route.output.v1",
+        "next_node": "normalize",
+    }
     assert input_filter(safe_payload) == safe_payload
 
 
