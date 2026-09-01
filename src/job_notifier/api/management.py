@@ -1,8 +1,10 @@
 """Owner-scoped management and history application queries."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
+
+from pydantic import ValidationError
 
 from job_notifier.domain.models import (
     CandidateProfile,
@@ -11,7 +13,7 @@ from job_notifier.domain.models import (
     SearchRun,
     User,
 )
-from job_notifier.exceptions import EntityNotFoundError
+from job_notifier.exceptions import EntityNotFoundError, InvalidPreferenceUpdateError
 from job_notifier.persistence.unit_of_work import UnitOfWork
 
 UnitOfWorkFactory = Callable[[], UnitOfWork]
@@ -47,6 +49,52 @@ class ManagementService:
             profile = await unit_of_work.profiles.get_latest_for_user(user_id=user_id)
             if profile is None:
                 raise EntityNotFoundError("profile does not exist")
+            await unit_of_work.search_preferences.put(
+                user_id=user_id,
+                profile_id=profile.profile_id,
+                preferences=preferences,
+            )
+            await unit_of_work.commit()
+        return preferences
+
+    async def get_preferences(self, *, user_id: UUID) -> SearchPreferences:
+        """Return the caller's current preferences or the effective defaults."""
+        async with self._unit_of_work_factory() as unit_of_work:
+            profile = await unit_of_work.profiles.get_latest_for_user(user_id=user_id)
+            if profile is None:
+                raise EntityNotFoundError("profile does not exist")
+            preferences = await unit_of_work.search_preferences.get(
+                user_id=user_id,
+                profile_id=profile.profile_id,
+            )
+        return preferences or SearchPreferences()
+
+    async def patch_preferences(
+        self,
+        *,
+        user_id: UUID,
+        changes: Mapping[str, object],
+    ) -> SearchPreferences:
+        """Merge explicit fields into the caller's current preferences."""
+        async with self._unit_of_work_factory() as unit_of_work:
+            profile = await unit_of_work.profiles.get_latest_for_user(user_id=user_id)
+            if profile is None:
+                raise EntityNotFoundError("profile does not exist")
+            current = (
+                await unit_of_work.search_preferences.get(
+                    user_id=user_id,
+                    profile_id=profile.profile_id,
+                )
+                or SearchPreferences()
+            )
+            values = current.model_dump(mode="python")
+            values.update(changes)
+            try:
+                preferences = SearchPreferences.model_validate(values)
+            except ValidationError as error:
+                raise InvalidPreferenceUpdateError(
+                    "preference update does not form a valid preferences document"
+                ) from error
             await unit_of_work.search_preferences.put(
                 user_id=user_id,
                 profile_id=profile.profile_id,

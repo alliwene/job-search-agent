@@ -34,6 +34,7 @@ from job_notifier.api.schemas import (
     ProfileUpdateResponse,
     ScheduleCreateRequest,
     ScheduleUpdateRequest,
+    SearchPreferencesPatch,
     SearchRunResponse,
     UserResponse,
     WebsitesRequest,
@@ -213,6 +214,12 @@ async def get_profile(principal: ProfileReader, runtime: Runtime) -> CandidatePr
     return await runtime.management.get_profile(user_id=_user_id(principal))
 
 
+@router.get("/me/preferences", response_model=SearchPreferences)
+async def get_preferences(principal: ProfileReader, runtime: Runtime) -> SearchPreferences:
+    """Return the caller's current explicit search preferences."""
+    return await runtime.management.get_preferences(user_id=_user_id(principal))
+
+
 @router.put("/me/preferences", response_model=SearchPreferences)
 async def put_preferences(
     preferences: SearchPreferences,
@@ -223,6 +230,19 @@ async def put_preferences(
     return await runtime.management.put_preferences(
         user_id=_user_id(principal),
         preferences=preferences,
+    )
+
+
+@router.patch("/me/preferences", response_model=SearchPreferences)
+async def patch_preferences(
+    patch: SearchPreferencesPatch,
+    principal: ProfileWriter,
+    runtime: Runtime,
+) -> SearchPreferences:
+    """Merge explicitly supplied fields into the caller's current preferences."""
+    return await runtime.management.patch_preferences(
+        user_id=_user_id(principal),
+        changes=patch.changes(),
     )
 
 

@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 14.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 15.
 
 ## Phase 1 capabilities
 
@@ -226,6 +226,17 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Incomplete individual listings are skipped while malformed whole responses remain visible as a
   provider failure. Stable Jooble IDs and source attribution survive normalization and persistence.
 
+## Phase 15 capabilities
+
+- Authenticated users can retrieve their effective current search preferences through
+  `GET /me/preferences` without re-running profile ingestion.
+- `PUT /me/preferences` retains full-document replacement semantics, including resetting omitted
+  fields to their validated defaults.
+- `PATCH /me/preferences` merges only explicitly supplied fields, supports clearing lists with
+  `[]` and nullable fields with `null`, and rejects empty or invalid partial updates.
+- Preference reads and writes remain owner-scoped and independently require `profile:read` and
+  `profile:write` respectively.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
@@ -338,6 +349,27 @@ who wants Nigeria-local roles and remote roles that can be performed from Nigeri
   "notification_email": "you@example.com"
 }
 ```
+
+Preference management has distinct read, replace, and partial-update operations:
+
+```bash
+# Read the complete effective document (requires profile:read).
+curl --fail-with-body --silent --show-error \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  "${API_BASE_URL}/me/preferences" | jq
+
+# Merge only desired_titles; all omitted fields are preserved (requires profile:write).
+curl --fail-with-body --silent --show-error \
+  --request PATCH "${API_BASE_URL}/me/preferences" \
+  --header "Authorization: Bearer ${ACCESS_TOKEN}" \
+  --header 'Content-Type: application/json' \
+  --data '{"desired_titles":["Platform Engineer","Backend Engineer"]}' | jq
+```
+
+Use an empty list to clear a list preference, such as `{"desired_titles":[]}`. Nullable fields
+(`residence_country`, `minimum_salary`, `salary_currency`, and `notification_email`) can be cleared
+with `null`. `PUT /me/preferences` still replaces the complete document and should be used only
+when the caller intends omitted fields to return to their defaults.
 
 Use `location_policy="require"` only when jobs outside `preferred_countries` must be rejected.
 Definite incompatibilities—such as a remote listing restricted to countries that exclude Nigeria,

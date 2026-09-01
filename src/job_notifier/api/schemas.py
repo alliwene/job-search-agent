@@ -1,13 +1,19 @@
 """Explicit FastAPI request and response schemas; ORM rows never cross this boundary."""
 
 from datetime import datetime
-from typing import Self
+from typing import ClassVar, Self
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from job_notifier.domain.enums import SearchRunStatus, TriggerType
+from job_notifier.domain.enums import (
+    EmploymentType,
+    LocationPolicy,
+    SearchRunStatus,
+    TriggerType,
+    WorkArrangement,
+)
 from job_notifier.domain.models import CandidateProfile, SearchPreferences, SearchRun
 from job_notifier.domain.scheduling import normalize_cron_expression
 
@@ -41,6 +47,64 @@ class ProfileUpdateResponse(ApiModel):
     reused_source_ids: tuple[UUID, ...]
     profile_version_created: bool
     warnings: tuple[str, ...]
+
+
+class SearchPreferencesPatch(ApiModel):
+    """Fields to merge into the caller's current search preferences."""
+
+    desired_titles: tuple[str, ...] | None = None
+    desired_seniority: tuple[str, ...] | None = None
+    desired_industries: tuple[str, ...] | None = None
+    preferred_locations: tuple[str, ...] | None = None
+    residence_country: str | None = Field(default=None, min_length=2, max_length=2)
+    preferred_countries: tuple[str, ...] | None = None
+    work_authorization_countries: tuple[str, ...] | None = None
+    remote_work_countries: tuple[str, ...] | None = None
+    requires_visa_sponsorship: bool | None = None
+    willing_to_relocate: bool | None = None
+    location_policy: LocationPolicy | None = None
+    remote_preferences: tuple[WorkArrangement, ...] | None = None
+    minimum_salary: int | None = Field(default=None, ge=0)
+    salary_currency: str | None = Field(default=None, min_length=3, max_length=3)
+    required_skills: tuple[str, ...] | None = None
+    required_keywords: tuple[str, ...] | None = None
+    preferred_skills: tuple[str, ...] | None = None
+    excluded_titles: tuple[str, ...] | None = None
+    excluded_companies: tuple[str, ...] | None = None
+    excluded_countries: tuple[str, ...] | None = None
+    excluded_keywords: tuple[str, ...] | None = None
+    employment_types: tuple[EmploymentType, ...] | None = None
+    max_job_age_days: int | None = Field(default=None, ge=1, le=365)
+    minimum_match_score: int | None = Field(default=None, ge=0, le=100)
+    max_queries_per_run: int | None = Field(default=None, ge=1, le=50)
+    max_jobs_to_score_per_run: int | None = Field(default=None, ge=1, le=500)
+    notification_email: str | None = Field(default=None, max_length=320)
+
+    _NULLABLE_FIELDS: ClassVar[frozenset[str]] = frozenset(
+        {
+            "residence_country",
+            "minimum_salary",
+            "salary_currency",
+            "notification_email",
+        }
+    )
+
+    @model_validator(mode="after")
+    def require_valid_change(self) -> "SearchPreferencesPatch":
+        if not self.model_fields_set:
+            raise ValueError("preference update must include at least one field")
+        invalid_nulls = sorted(
+            field_name
+            for field_name in self.model_fields_set
+            if field_name not in self._NULLABLE_FIELDS and getattr(self, field_name) is None
+        )
+        if invalid_nulls:
+            raise ValueError(f"preference fields cannot be null: {', '.join(invalid_nulls)}")
+        return self
+
+    def changes(self) -> dict[str, object]:
+        """Return only explicitly supplied fields for merge semantics."""
+        return self.model_dump(exclude_unset=True)
 
 
 class ScheduleCreateRequest(ApiModel):
@@ -189,6 +253,7 @@ __all__ = [
     "ProfileUpdateResponse",
     "ScheduleCreateRequest",
     "ScheduleUpdateRequest",
+    "SearchPreferencesPatch",
     "SearchRunResponse",
     "UserResponse",
     "WebsitesRequest",

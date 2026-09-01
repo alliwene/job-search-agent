@@ -641,3 +641,125 @@ async def test_preferences_route_configures_a_validated_job_email_destination() 
     assert response.status_code == 200
     assert response.json()["notification_email"] == "Alli+jobs@example.com"
     assert invalid.status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_preferences_get_put_and_patch_have_distinct_update_semantics() -> None:
+    context = await _api_context()
+    token = _token(
+        subject="auth0|preference-management",
+        permissions=("profile:read", "profile:write"),
+    )
+    headers = _authorization(token)
+    try:
+        me = await context.client.get("/me", headers=headers)
+        user_id = UUID(me.json()["user_id"])
+        profile = CandidateProfile(
+            profile_id=UUID(int=921),
+            user_id=user_id,
+            version=1,
+            current_titles=("Platform Engineer",),
+        )
+        async with context.session_factory() as session:
+            session.add(CandidateProfileRow(id=profile.profile_id, user_id=user_id))
+            await session.flush()
+            session.add(
+                CandidateProfileVersionRow(
+                    profile_id=profile.profile_id,
+                    version=profile.version,
+                    user_id=user_id,
+                    content_hash="b" * 64,
+                    profile_data=profile.model_dump(mode="json"),
+                )
+            )
+            await session.commit()
+
+        initial = await context.client.get("/me/preferences", headers=headers)
+        replaced = await context.client.put(
+            "/me/preferences",
+            headers=headers,
+            json={
+                "desired_titles": ["Platform Engineer"],
+                "preferred_locations": ["Lagos, Nigeria"],
+                "residence_country": "ng",
+                "notification_email": "jobs@example.com",
+            },
+        )
+        current = await context.client.get("/me/preferences", headers=headers)
+        patched = await context.client.patch(
+            "/me/preferences",
+            headers=headers,
+            json={"desired_titles": ["Backend Engineer", "Platform Engineer"]},
+        )
+        cleared = await context.client.patch(
+            "/me/preferences",
+            headers=headers,
+            json={"preferred_locations": [], "notification_email": None},
+        )
+        put_again = await context.client.put(
+            "/me/preferences",
+            headers=headers,
+            json={"desired_titles": ["Site Reliability Engineer"]},
+        )
+        empty_patch = await context.client.patch(
+            "/me/preferences",
+            headers=headers,
+            json={},
+        )
+        invalid_null = await context.client.patch(
+            "/me/preferences",
+            headers=headers,
+            json={"desired_titles": None},
+        )
+        invalid_salary = await context.client.patch(
+            "/me/preferences",
+            headers=headers,
+            json={"minimum_salary": 10_000_000},
+        )
+        after_invalid = await context.client.get("/me/preferences", headers=headers)
+    finally:
+        await context.close()
+
+    assert initial.status_code == 200
+    assert initial.json()["desired_titles"] == []
+    assert replaced.status_code == 200
+    assert replaced.json()["residence_country"] == "NG"
+    assert current.json() == replaced.json()
+    assert patched.status_code == 200
+    assert patched.json()["desired_titles"] == ["Backend Engineer", "Platform Engineer"]
+    assert patched.json()["preferred_locations"] == ["Lagos, Nigeria"]
+    assert patched.json()["notification_email"] == "jobs@example.com"
+    assert cleared.status_code == 200
+    assert cleared.json()["preferred_locations"] == []
+    assert cleared.json()["notification_email"] is None
+    assert put_again.status_code == 200
+    assert put_again.json()["desired_titles"] == ["Site Reliability Engineer"]
+    assert put_again.json()["residence_country"] is None
+    assert put_again.json()["preferred_locations"] == []
+    assert empty_patch.status_code == 422
+    assert invalid_null.status_code == 422
+    assert invalid_salary.status_code == 422
+    assert after_invalid.json()["minimum_salary"] is None
+
+
+@pytest.mark.asyncio
+async def test_preferences_read_and_write_permissions_are_enforced_independently() -> None:
+    context = await _api_context()
+    write_only = _authorization(
+        _token(subject="auth0|preference-writer", permissions=("profile:write",))
+    )
+    read_only = _authorization(
+        _token(subject="auth0|preference-reader", permissions=("profile:read",))
+    )
+    try:
+        denied_read = await context.client.get("/me/preferences", headers=write_only)
+        denied_patch = await context.client.patch(
+            "/me/preferences",
+            headers=read_only,
+            json={"desired_titles": ["Platform Engineer"]},
+        )
+    finally:
+        await context.close()
+
+    assert denied_read.status_code == 403
+    assert denied_patch.status_code == 403

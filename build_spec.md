@@ -3545,6 +3545,32 @@ Jooble IDs, source attribution, and unambiguous annual salary data reach RawJob.
 API keys, provider bodies, and job descriptions do not appear in traces or controlled errors.
 ```
 
+## Phase 15 — Search Preference Management
+
+Build:
+
+```text
+owner-scoped GET /me/preferences retrieval using the latest profile aggregate
+full-document PUT /me/preferences replacement with existing validation
+field-level PATCH /me/preferences merge semantics
+explicit clearing of collection and nullable preference fields
+independent profile:read and profile:write authorization
+strict rejection of unknown fields, empty patches, invalid nulls, and invalid merged documents
+API usage and replacement-versus-merge documentation
+```
+
+Acceptance:
+
+```text
+GET returns the caller's stored preferences or validated defaults when none have been stored.
+PUT replaces the full preferences document and defaults omitted fields.
+PATCH changes only explicitly supplied fields and preserves every omitted field.
+An empty list clears a list preference and null clears only a nullable preference.
+Empty patches, non-nullable nulls, and invalid salary/currency combinations return 422.
+Missing profiles and cross-owner access do not disclose another user's preferences.
+GET requires profile:read; PUT and PATCH require profile:write.
+```
+
 ---
 
 # 74. Codex Working Rules

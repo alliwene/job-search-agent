@@ -11,7 +11,11 @@ from job_notifier.api.routes import router
 from job_notifier.api.runtime import ApiRuntime, create_api_runtime
 from job_notifier.auth.exceptions import AuthenticationError, AuthorizationError
 from job_notifier.config import Settings, get_settings
-from job_notifier.exceptions import ConfigurationError, EntityNotFoundError
+from job_notifier.exceptions import (
+    ConfigurationError,
+    EntityNotFoundError,
+    InvalidPreferenceUpdateError,
+)
 from job_notifier.personalization.exceptions import PersonalizationError, ProfileExtractionError
 
 logger = logging.getLogger(__name__)
@@ -87,6 +91,17 @@ def create_app(
         return JSONResponse(
             status_code=503,
             content={"detail": "service configuration unavailable"},
+        )
+
+    @application.exception_handler(InvalidPreferenceUpdateError)
+    async def invalid_preference_update(
+        request: Request,
+        error: InvalidPreferenceUpdateError,
+    ) -> JSONResponse:
+        del request, error
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "preference update is invalid"},
         )
 
     @application.exception_handler(PersonalizationError)
