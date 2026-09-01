@@ -33,6 +33,8 @@ def test_targets_use_explicit_local_and_remote_preferences() -> None:
 
     assert targets["serpapi"].country == "NG"
     assert targets["serpapi"].location == "Lagos, Nigeria"
+    assert targets["jooble"].country == "NG"
+    assert targets["jooble"].location == "Lagos, Nigeria"
     assert targets["himalayas"].country == "NG"
 
 
@@ -45,6 +47,8 @@ def test_targets_fall_back_to_residence_country() -> None:
 
     assert targets["serpapi"].country == "NG"
     assert targets["serpapi"].location is None
+    assert targets["jooble"].country == "NG"
+    assert targets["jooble"].location is None
     assert targets["himalayas"].country == "NG"
 
 
@@ -57,6 +61,8 @@ def test_generated_location_is_ignored_without_an_explicit_location_preference()
 
     assert targets["serpapi"].country == "NG"
     assert targets["serpapi"].location is None
+    assert targets["jooble"].country == "NG"
+    assert targets["jooble"].location is None
 
 
 def test_multiple_countries_are_distributed_across_bounded_queries() -> None:
@@ -82,6 +88,14 @@ def test_multiple_countries_are_distributed_across_bounded_queries() -> None:
         "Lagos, Nigeria",
     )
     assert (second["serpapi"].country, second["serpapi"].location) == (
+        "GB",
+        "London, United Kingdom",
+    )
+    assert (first["jooble"].country, first["jooble"].location) == (
+        "NG",
+        "Lagos, Nigeria",
+    )
+    assert (second["jooble"].country, second["jooble"].location) == (
         "GB",
         "London, United Kingdom",
     )
@@ -113,3 +127,5 @@ def test_matching_query_location_selects_positionally_paired_country() -> None:
 
     assert targets["serpapi"].country == "GB"
     assert targets["serpapi"].location == "London, United Kingdom"
+    assert targets["jooble"].country == "GB"
+    assert targets["jooble"].location == "London, United Kingdom"

@@ -9,6 +9,7 @@ from job_notifier.config import Settings
 from job_notifier.search.exceptions import ProviderConfigurationError
 from job_notifier.search.providers.adzuna import AdzunaProvider
 from job_notifier.search.providers.himalayas import HimalayasProvider
+from job_notifier.search.providers.jooble import JoobleProvider
 from job_notifier.search.providers.serpapi import SerpApiProvider
 from job_notifier.search.registry import ProviderRegistration, ProviderRegistry
 from job_notifier.search.service import JobSearchService
@@ -19,7 +20,14 @@ async def create_job_search_service(settings: Settings) -> AsyncIterator[JobSear
     """Own provider HTTP clients and yield a configured search service."""
     search = settings.search
     registry = ProviderRegistry()
-    if not any((search.adzuna_enabled, search.serpapi_enabled, search.himalayas_enabled)):
+    if not any(
+        (
+            search.adzuna_enabled,
+            search.serpapi_enabled,
+            search.himalayas_enabled,
+            search.jooble_enabled,
+        )
+    ):
         yield JobSearchService(registry=registry)
         return
     if search.adzuna_enabled and (
@@ -35,6 +43,10 @@ async def create_job_search_service(settings: Settings) -> AsyncIterator[JobSear
         search.serpapi_api_key is None or not search.serpapi_api_key.get_secret_value().strip()
     ):
         raise ProviderConfigurationError("SERPAPI_API_KEY is required when SerpApi is enabled")
+    if search.jooble_enabled and (
+        search.jooble_api_key is None or not search.jooble_api_key.get_secret_value().strip()
+    ):
+        raise ProviderConfigurationError("JOOBLE_API_KEY is required when Jooble is enabled")
 
     timeout = httpx.Timeout(
         connect=search.connect_timeout_seconds,
@@ -66,6 +78,27 @@ async def create_job_search_service(settings: Settings) -> AsyncIterator[JobSear
                     country=search.serpapi_country,
                     location=search.serpapi_location,
                     minimum_interval_seconds=search.serpapi_minimum_interval_seconds,
+                )
+            )
+        if search.jooble_enabled:
+            assert search.jooble_api_key is not None
+            registry.register(
+                ProviderRegistration(
+                    provider=JoobleProvider(
+                        client=client,
+                        api_key=search.jooble_api_key.get_secret_value(),
+                        default_country=search.jooble_country,
+                        default_location=search.jooble_location,
+                        request_timeout_seconds=search.jooble_timeout_seconds,
+                        max_response_bytes=search.jooble_max_response_bytes,
+                        base_url=search.jooble_base_url,
+                    ),
+                    priority=search.jooble_priority,
+                    timeout_seconds=search.jooble_timeout_seconds + 5.0,
+                    max_results=search.jooble_max_results,
+                    country=search.jooble_country,
+                    location=search.jooble_location,
+                    minimum_interval_seconds=search.jooble_minimum_interval_seconds,
                 )
             )
         if search.himalayas_enabled:

@@ -119,6 +119,7 @@ def test_search_provider_settings_normalize_country_and_validate_rate_policy() -
         adzuna_country="us",
         serpapi_country="ng",
         himalayas_country="za",
+        jooble_country="ng",
         serpapi_language="EN",
         adzuna_minimum_interval_seconds=0.5,
     )
@@ -126,12 +127,16 @@ def test_search_provider_settings_normalize_country_and_validate_rate_policy() -
     assert settings.adzuna_country == "US"
     assert settings.serpapi_country == "NG"
     assert settings.himalayas_country == "ZA"
+    assert settings.jooble_country == "NG"
+    assert settings.jooble_base_url == "https://ng.jooble.org"
     assert settings.serpapi_language == "en"
     assert settings.serpapi_timeout_seconds == 60
     assert settings.adzuna_minimum_interval_seconds == 0.5
 
     with pytest.raises(ValidationError, match="adzuna_country"):
         SearchSettings(adzuna_country="123")
+    with pytest.raises(ValidationError, match="JOOBLE_BASE_URL"):
+        SearchSettings(jooble_base_url="not-a-url")
 
 
 def test_scoring_settings_require_weights_to_total_one_hundred() -> None:

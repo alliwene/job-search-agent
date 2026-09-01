@@ -191,6 +191,46 @@ class SearchSettings(EnvironmentSettings):
         gt=0,
         validation_alias="SERPAPI_TIMEOUT_SECONDS",
     )
+    jooble_api_key: SecretStr | None = Field(default=None, validation_alias="JOOBLE_API_KEY")
+    jooble_enabled: bool = Field(default=False, validation_alias="JOOBLE_ENABLED")
+    jooble_base_url: str = Field(
+        default="https://ng.jooble.org",
+        validation_alias="JOOBLE_BASE_URL",
+    )
+    jooble_country: str = Field(
+        default="NG",
+        min_length=2,
+        max_length=2,
+        validation_alias="JOOBLE_COUNTRY",
+    )
+    jooble_location: str = Field(
+        default="Nigeria",
+        min_length=1,
+        max_length=200,
+        validation_alias="JOOBLE_LOCATION",
+    )
+    jooble_priority: int = Field(default=60, ge=0, validation_alias="JOOBLE_PRIORITY")
+    jooble_max_results: int = Field(
+        default=20,
+        ge=1,
+        le=100,
+        validation_alias="JOOBLE_MAX_RESULTS",
+    )
+    jooble_max_response_bytes: int = Field(
+        default=5_000_000,
+        ge=1_000,
+        validation_alias="JOOBLE_MAX_RESPONSE_BYTES",
+    )
+    jooble_minimum_interval_seconds: float = Field(
+        default=1.0,
+        ge=0,
+        validation_alias="JOOBLE_MINIMUM_INTERVAL_SECONDS",
+    )
+    jooble_timeout_seconds: float = Field(
+        default=30.0,
+        gt=0,
+        validation_alias="JOOBLE_TIMEOUT_SECONDS",
+    )
     himalayas_enabled: bool = Field(default=False, validation_alias="HIMALAYAS_ENABLED")
     himalayas_country: str = Field(
         default="NG",
@@ -288,7 +328,12 @@ class SearchSettings(EnvironmentSettings):
         validation_alias="DEFAULT_MINIMUM_SCORE",
     )
 
-    @field_validator("adzuna_country", "serpapi_country", "himalayas_country")
+    @field_validator(
+        "adzuna_country",
+        "serpapi_country",
+        "himalayas_country",
+        "jooble_country",
+    )
     @classmethod
     def normalize_provider_country(cls, value: str) -> str:
         if not value.isalpha():
@@ -301,6 +346,21 @@ class SearchSettings(EnvironmentSettings):
         if not value.isalpha():
             raise ValueError("SERPAPI_LANGUAGE must be a two-letter language code")
         return value.casefold()
+
+    @field_validator("jooble_base_url")
+    @classmethod
+    def validate_jooble_base_url(cls, value: str) -> str:
+        parsed = urlsplit(value)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.hostname
+            or parsed.username
+            or parsed.password
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise ValueError("JOOBLE_BASE_URL must be an absolute HTTP(S) URL")
+        return value.rstrip("/")
 
 
 class NotificationSettings(EnvironmentSettings):

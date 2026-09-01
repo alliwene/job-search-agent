@@ -65,6 +65,7 @@ from job_notifier.scoring.scorer import OpenAIJobScorer
 from job_notifier.scoring.service import JobScoringService
 from job_notifier.search.exceptions import ProviderResponseError, ProviderTimeoutError
 from job_notifier.search.providers.adzuna import AdzunaProvider
+from job_notifier.search.providers.jooble import JoobleProvider
 
 _NOW = datetime(2026, 8, 30, 12, 0, tzinfo=UTC)
 _USER_ID = UUID(int=1)
@@ -542,6 +543,7 @@ def test_all_external_boundaries_are_langsmith_traceable() -> None:
         OpenAIJobScorer.score,
         JobScoringService._score_one,
         AdzunaProvider.search,
+        JoobleProvider.search,
         WebsiteParser.parse,
         PersonalizationService._ingest_website,
         send_notification,

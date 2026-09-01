@@ -7,6 +7,7 @@ from job_notifier.domain.models import (
 )
 
 _SERPAPI_PROVIDER = "serpapi"
+_JOOBLE_PROVIDER = "jooble"
 _HIMALAYAS_PROVIDER = "himalayas"
 _GENERIC_REMOTE_LOCATIONS = frozenset({"remote", "worldwide", "anywhere"})
 
@@ -38,6 +39,10 @@ def resolve_provider_targets(
             country_index = matched_location_index
         country = local_countries[country_index]
         targets[_SERPAPI_PROVIDER] = ProviderSearchTarget(
+            country=country,
+            location=location,
+        )
+        targets[_JOOBLE_PROVIDER] = ProviderSearchTarget(
             country=country,
             location=location,
         )

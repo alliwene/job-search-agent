@@ -3517,6 +3517,34 @@ Multiple countries do not multiply provider invocations beyond the existing quer
 CV and website locations never become search geography without explicit user preferences.
 ```
 
+## Phase 14 — Jooble Nigeria Search
+
+Build:
+
+```text
+regional Jooble POST adapter using the target job title and resolved local location
+typed Jooble request configuration and startup credential validation
+one-page result and streamed response-size bounds with no automatic retry
+per-user Jooble country/location targets derived from explicit search preferences
+regional-market guard that avoids spending Nigeria-key credits on another country
+validated per-listing normalization with stable IDs, salary parsing, and attribution
+privacy-safe provider input, output, and error tracing in LangSmith
+Railway and local configuration plus free-key quota documentation
+```
+
+Acceptance:
+
+```text
+Jooble is disabled by default and JOOBLE_API_KEY is required when enabled.
+Nigeria searches POST target_title as keywords and the resolved location to ng.jooble.org.
+Each generated query consumes at most one Jooble request and returns a bounded first page.
+Requests targeted outside the configured regional market make no Jooble API call.
+Malformed responses and upstream failures are isolated as typed provider outcomes.
+Incomplete listings do not discard other valid jobs in the same response.
+Jooble IDs, source attribution, and unambiguous annual salary data reach RawJob.
+API keys, provider bodies, and job descriptions do not appear in traces or controlled errors.
+```
+
 ---
 
 # 74. Codex Working Rules

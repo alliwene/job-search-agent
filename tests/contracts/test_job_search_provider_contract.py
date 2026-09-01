@@ -1,5 +1,6 @@
 """Reusable behavioral contract for concrete job-search providers."""
 
+import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from uuid import UUID
@@ -12,6 +13,7 @@ from job_notifier.domain.models import JobSearchRequest, RawJob, SearchQuery
 from job_notifier.domain.protocols import JobSearchProvider
 from job_notifier.search.providers.adzuna import AdzunaProvider
 from job_notifier.search.providers.himalayas import HimalayasProvider
+from job_notifier.search.providers.jooble import JoobleProvider
 from job_notifier.search.providers.serpapi import SerpApiProvider
 
 pytestmark = pytest.mark.contract
@@ -121,7 +123,35 @@ def _himalayas_payload() -> dict[str, object]:
     }
 
 
-@pytest.fixture(params=("adzuna", "serpapi", "himalayas"))
+def _jooble_payload() -> dict[str, object]:
+    base_job = {
+        "title": "Applied AI Engineer",
+        "location": "London",
+        "snippet": "Build reliable AI systems.",
+        "salary": "GBP 150000 - 190000 per year",
+        "source": "Example Careers",
+        "type": "Full-time",
+        "company": "Example Corp",
+        "updated": "2026-08-27T10:30:00Z",
+    }
+    return {
+        "totalCount": 2,
+        "jobs": [
+            {
+                **base_job,
+                "id": "jooble-1",
+                "link": "https://uk.jooble.org/jdp/1",
+            },
+            {
+                **base_job,
+                "id": "jooble-2",
+                "link": "https://uk.jooble.org/jdp/2",
+            },
+        ],
+    }
+
+
+@pytest.fixture(params=("adzuna", "serpapi", "himalayas", "jooble"))
 async def provider_case(request: pytest.FixtureRequest) -> AsyncIterator[_ProviderCase]:
     requests: list[httpx.Request] = []
 
@@ -130,6 +160,7 @@ async def provider_case(request: pytest.FixtureRequest) -> AsyncIterator[_Provid
         "adzuna": _adzuna_payload(),
         "serpapi": _serpapi_payload(),
         "himalayas": _himalayas_payload(),
+        "jooble": _jooble_payload(),
     }
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -155,6 +186,14 @@ async def provider_case(request: pytest.FixtureRequest) -> AsyncIterator[_Provid
                 client=client,
                 default_country="GB",
                 request_timeout_seconds=2,
+            ),
+            "jooble": JoobleProvider(
+                client=client,
+                api_key="test-key",
+                default_country="GB",
+                default_location="London",
+                request_timeout_seconds=2,
+                base_url="https://uk.jooble.org",
             ),
         }
         yield _ProviderCase(
@@ -210,11 +249,18 @@ async def test_provider_translates_the_common_request_contract(
         assert request.url.params["q"] == "Applied AI Engineer"
         assert request.url.params["location"] == "London"
         assert request.url.params["gl"] == "gb"
-    else:
+    elif provider_case.provider.name == "himalayas":
         assert request.url.path == "/jobs/api/search"
         assert request.url.params["q"] == "Applied AI Engineer"
         assert request.url.params["country"] == "GB"
         assert request.url.params["exclude_worldwide"] == "false"
+    else:
+        assert request.method == "POST"
+        assert request.url.path == "/api/test-key"
+        payload = json.loads(request.content)
+        assert payload["keywords"] == "Applied AI Engineer"
+        assert payload["location"] == "London"
+        assert payload["ResultOnPage"] == 1
 
 
 @pytest.mark.asyncio

@@ -1,7 +1,7 @@
 # Job Search Agent
 
 Production-oriented foundation for a multi-user job intelligence and notification system. The
-implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 13.
+implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 14.
 
 ## Phase 1 capabilities
 
@@ -215,6 +215,17 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - `SERPAPI_COUNTRY`, `SERPAPI_LOCATION`, and `HIMALAYAS_COUNTRY` remain deployment fallbacks for
   profiles that do not contain geographic preferences.
 
+## Phase 14 capabilities
+
+- A Jooble regional API adapter adds Nigeria-first local-job coverage with validated response
+  schemas, bounded streamed responses, typed failures, and privacy-safe LangSmith traces.
+- Jooble searches use only the generated target title plus the user's resolved local location and
+  are limited to one bounded result page with no automatic retry.
+- Regional keys are protected from accidental cross-market use: a Nigeria-configured adapter skips
+  requests targeted at another country rather than spending a Jooble credit on the wrong endpoint.
+- Incomplete individual listings are skipped while malformed whole responses remain visible as a
+  provider failure. Stable Jooble IDs and source attribution survive normalization and persistence.
+
 ## Local setup
 
 Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
@@ -259,6 +270,27 @@ the adapter intentionally fetches only the first ten-result Google Jobs page. Th
 60-second timeout allows Google Jobs searches to finish without raising the timeout for faster
 providers. Incomplete individual listings are skipped rather than rejecting a response that also
 contains usable jobs.
+
+Jooble can supplement SerpApi for Nigeria-local roles. Request a key from the Nigeria Jooble API
+page, then add the following variables locally or to the Railway API service:
+
+```dotenv
+JOOBLE_ENABLED=true
+JOOBLE_API_KEY=your-nigeria-jooble-key
+JOOBLE_BASE_URL=https://ng.jooble.org
+JOOBLE_COUNTRY=NG
+JOOBLE_LOCATION=Nigeria
+JOOBLE_MAX_RESULTS=20
+JOOBLE_TIMEOUT_SECONDS=30
+```
+
+Jooble documents 500 lifetime requests for a free API key. With the default eight generated
+queries, one weekly run can use up to eight requests, or about 35 requests per month. The adapter
+therefore requests one page, performs no automatic retry, stays disabled by default, and does not
+call the Nigeria endpoint for a user query targeted at a different country. Jooble API keys are
+regional: keep `JOOBLE_BASE_URL`, `JOOBLE_COUNTRY`, and the issued key aligned. Provider-run history
+in PostgreSQL records each attempted Jooble invocation so usage can be monitored before adding more
+scheduled users.
 
 For remote roles, Himalayas exposes a free public API with structured country restrictions and no
 API key. Enable it with the following fallback country:
