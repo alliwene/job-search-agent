@@ -3,7 +3,43 @@
 Production-oriented foundation for a multi-user job intelligence and notification system. The
 implementation follows `build_spec.md` phase by phase; this revision implements Phases 1 through 15.
 
-## Phase 1 capabilities
+## Quick start
+
+Prerequisites: Python 3.13+, `uv`, Docker, and Docker Compose.
+
+```bash
+cp .env.example .env
+make install
+docker compose up -d --wait postgres
+make db-upgrade
+make dev
+```
+
+Leave `make dev` running. In another terminal, verify the process and database:
+
+```bash
+curl --fail http://localhost:8000/health/live
+curl --fail http://localhost:8000/health/ready
+```
+
+OpenAPI documentation is available at `http://localhost:8000/docs`. The default `.env.example`
+starts the API with Auth0, search providers, email, tracing, and metrics disabled. Authentication
+fails closed when `AUTH_REQUIRED=false`, so protected `/me`, job, run, and schedule routes return
+`401` until Auth0 is configured. A complete search workflow also requires:
+
+- `OPENAI_API_KEY` plus model names supported by the configured OpenAI-compatible endpoint;
+- at least one enabled search provider; Himalayas needs no key, while SerpApi, Jooble, and Adzuna do;
+- Auth0 configuration from [Auth0 and management API](#auth0-and-management-api) when using the HTTP
+  management surface.
+
+Run `make check` to execute formatting, linting, type checking, and non-live tests. Stop the local
+database with `docker compose down`; add `--volumes` only when you intentionally want to delete its
+data. See [Local workflow configuration](#local-workflow-configuration) for providers and optional
+integrations, and [Commands](#commands) for the complete command list.
+
+## Capabilities by delivery phase
+
+### Phase 1 capabilities
 
 - Python 3.13 project managed by `uv` with a committed lock file.
 - Central, validated Pydantic settings with no application-level `os.getenv` calls.
@@ -13,7 +49,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Structured JSON logging with request/run context held in `ContextVar` values.
 - Ruff, ty, and pytest quality gates exposed through `make check`.
 
-## Phase 2 capabilities
+### Phase 2 capabilities
 
 - Bounded PDF, plain-text, and Markdown resume ingestion without persisting raw upload bytes.
 - Bounded personal-website ingestion with explicit redirect handling, retries, content limits,
@@ -27,7 +63,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   inputs reuse prior extraction results.
 - Failed website refreshes preserve the last successful source and return a non-fatal warning.
 
-## Phase 3 capabilities
+### Phase 3 capabilities
 
 - Provider-neutral `JobSearchProvider` protocol and a deterministic registry with enabled, priority,
   timeout, per-call result, fallback geography, and minimum-interval policies.
@@ -42,7 +78,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   preserving the reason and canonical-job mapping for every duplicate.
 - Reusable provider contract tests that do not call a live external service.
 
-## Phase 4 capabilities
+### Phase 4 capabilities
 
 - Explainable hard filters for listing age, country, company, title, keyword, employment type,
   definite salary mismatch, work arrangement, and mandatory skills or keywords.
@@ -56,7 +92,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   score and a configured result-volume limit.
 - Deterministic fake-LLM golden cases; normal test runs make no live model calls.
 
-## Phase 5 capabilities
+### Phase 5 capabilities
 
 - PostgreSQL history for search runs, generated queries, provider invocations, canonical jobs,
   observations, filter results, semantic evaluations, and notification intents.
@@ -70,7 +106,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Transactional `SearchHistoryService` persistence with rollback on any invalid child record.
 - Database-enforced notification idempotency and durable pending, sending, sent, and failed states.
 
-## Phase 6 capabilities
+### Phase 6 capabilities
 
 - One reusable compiled `StateGraph` for every user, schedule, and manual run; per-run identity and
   dependencies enter through typed LangGraph runtime context rather than global or mutable state.
@@ -91,7 +127,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   selected/sent, already sent, partial provider failure, all-provider failure, partial scoring
   failure, and profile-loading failure.
 
-## Phase 7 capabilities
+### Phase 7 capabilities
 
 - A process-level `JobSearchGraphRunner` creates one `job_search_run` LangSmith root trace around
   the reusable graph while keeping tracing disabled by default.
@@ -116,7 +152,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   output remain excluded. Structured-output failures return `502`, transient provider failures
   return `503`, and unusable source content returns `422`.
 
-## Phase 8 capabilities
+### Phase 8 capabilities
 
 - Multiple independent schedules per user are persisted with their original five-field cron
   expression and IANA timezone; `next_run_at` is calculated in UTC with DST-aware local-time rules.
@@ -134,7 +170,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Trusted CLI commands provide deployment-time schedule bootstrapping, manual `run-now`, and the
   finite `dispatch-due` process intended for Railway Cron.
 
-## Phase 9 capabilities
+### Phase 9 capabilities
 
 - A FastAPI management surface exposes `/me` profile, preference, schedule, manual-run, job-history,
   and run-history operations without accepting a client-supplied user ID.
@@ -153,7 +189,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - `/internal/dispatch` accepts only a machine-to-machine token with `runs:dispatch`; human tokens are
   denied. The Railway CLI worker remains the preferred path and still needs no Auth0 token.
 
-## Phase 10 capabilities
+### Phase 10 capabilities
 
 - A locked, multi-stage `uv` Docker build installs the application non-editably, leaves build tools
   out of the runtime image, runs as a dedicated non-root user, and bakes in no credentials.
@@ -172,7 +208,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Railway Infrastructure as Code defines managed PostgreSQL, the API with a migration release step,
   and a finite dispatcher cron service. Secret values remain managed by Railway via `preserve()`.
 
-## Phase 11 capabilities
+### Phase 11 capabilities
 
 - Each profile's search preferences can contain a validated `notification_email`; it is stored in a
   dedicated column and is deliberately separate from the Auth0 identity mapping.
@@ -188,7 +224,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - API manual runs and Railway scheduled runs automatically receive the same email coordinator when
   `EMAIL_ENABLED=true`.
 
-## Phase 12 capabilities
+### Phase 12 capabilities
 
 - SerpApi Google Jobs discovery is localized to Nigeria and bounded to one ten-result page per
   generated query, preserving the free-tier cost model.
@@ -203,7 +239,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
   incompatibilities before semantic scoring. Missing evidence remains unknown rather than being
   treated as rejection evidence.
 
-## Phase 13 capabilities
+### Phase 13 capabilities
 
 - Each search run resolves SerpApi and Himalayas geography from the loaded user's explicit search
   preferences instead of applying one deployment-wide country to every user.
@@ -215,7 +251,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - `SERPAPI_COUNTRY`, `SERPAPI_LOCATION`, and `HIMALAYAS_COUNTRY` remain deployment fallbacks for
   profiles that do not contain geographic preferences.
 
-## Phase 14 capabilities
+### Phase 14 capabilities
 
 - A Jooble regional API adapter adds Nigeria-first local-job coverage with validated response
   schemas, bounded streamed responses, typed failures, and privacy-safe LangSmith traces.
@@ -226,7 +262,7 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Incomplete individual listings are skipped while malformed whole responses remain visible as a
   provider failure. Stable Jooble IDs and source attribution survive normalization and persistence.
 
-## Phase 15 capabilities
+### Phase 15 capabilities
 
 - Authenticated users can retrieve their effective current search preferences through
   `GET /me/preferences` without re-running profile ingestion.
@@ -237,24 +273,13 @@ implementation follows `build_spec.md` phase by phase; this revision implements 
 - Preference reads and writes remain owner-scoped and independently require `profile:read` and
   `profile:write` respectively.
 
-## Local setup
+## Local workflow configuration
 
-Prerequisites are Python 3.13+, `uv`, and Docker for the local PostgreSQL service.
+The quick start runs the development API with reload. `make api` runs the non-reloading listener
+used by the container. Configure the integrations below before exercising the complete profile,
+search, scoring, and notification workflow.
 
-```bash
-cp .env.example .env
-make install
-docker compose up -d postgres
-make db-upgrade
-make check
-make dev
-```
-
-The API is then available at `http://localhost:8000`; liveness and readiness are exposed at
-`/health/live` and `/health/ready`. `make dev` enables reload for local development. `make api` runs
-the non-reloading listener used by the container.
-
-The default deployment uses the OpenAI SDK against the OpenAI-compatible
+The local `.env.example` uses the OpenAI SDK against the OpenAI-compatible
 `https://api.hcnsec.cn/v1` endpoint. Set `OPENAI_API_KEY` to a key issued by that provider;
 `QUERY_MODEL`, `SCORING_MODEL`, `SUMMARIZATION_MODEL`, and `PROFILE_EXTRACTION_MODEL` are all
 configured as `auto`. The selected upstream must support the Responses API and Structured Outputs.
@@ -737,10 +762,10 @@ Initial setup:
    newer, authenticate, and link this checkout to that project/environment.
 2. Run `npm ci --prefix .railway`, then review `railway config plan` and apply it with
    `railway config apply`. Review every plan; destructive changes require separate confirmation.
-3. In both application services, set `OPENAI_API_KEY` to the key issued for
-   `https://api.hcnsec.cn/v1`, plus `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY`,
-   `AUTH0_ISSUER`, `AUTH0_AUDIENCE`, and `AUTH0_JWKS_URL`. Railway configures
-   `OPENAI_BASE_URL=https://api.hcnsec.cn/v1` and every logical model role as `auto`. Set
+3. In both application services, set `OPENAI_API_KEY` to an OpenRouter key, plus
+   `ADZUNA_APP_ID`, `ADZUNA_APP_KEY`, `ADZUNA_COUNTRY`, `AUTH0_ISSUER`, `AUTH0_AUDIENCE`, and
+   `AUTH0_JWKS_URL`. Railway configures `OPENAI_BASE_URL=https://openrouter.ai/api/v1` and the model
+   roles declared in `.railway/railway.ts`; review that file before applying an IaC change. Set
    `RESEND_API_KEY` and `EMAIL_FROM`. Railway enables the Resend coordinator for both services, and
    deployment fails fast when either value is missing.
 4. Set current model prices in `LLM_INPUT_COST_USD_PER_MILLION_TOKENS` and
@@ -801,6 +826,13 @@ PostgreSQL schedule source of truth.
 `job_notifier.config.Settings` is the configuration root. Its nested settings objects read the flat
 environment variables documented in `.env.example`. Secret fields use Pydantic `SecretStr`, and
 their values are never included in normal model representations or logs.
+
+The minimum configuration depends on what is being run:
+
+- health checks and OpenAPI: the copied `.env.example` plus local PostgreSQL;
+- profile extraction and search: LLM credentials/models and at least one enabled provider;
+- protected management routes: Auth0 issuer, audience, and JWKS settings;
+- email delivery, tracing, and metrics: their respective feature flags and credentials.
 
 ## Personalization boundary
 
@@ -918,7 +950,7 @@ make dev               run the local API with reload
 make api               run the production-style API listener
 make graph             compile the reusable graph and print its Mermaid topology
 make db-upgrade        apply Alembic migrations
-make run               run the foundation smoke entry point
+make run               validate settings and emit a readiness log
 make dispatch-due      claim and execute one finite due-schedule batch
 make docker-build      build the production container locally
 ```

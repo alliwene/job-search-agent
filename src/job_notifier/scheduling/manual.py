@@ -4,8 +4,8 @@ from collections.abc import Callable
 from uuid import UUID, uuid4
 
 from job_notifier.domain.enums import TriggerType
-from job_notifier.scheduling.executor import SearchRunExecutor
 from job_notifier.scheduling.models import RunDispatchResult
+from job_notifier.scheduling.ports import SearchRunExecutor
 
 UuidFactory = Callable[[], UUID]
 
@@ -32,6 +32,3 @@ class ManualRunService:
             trigger_type=TriggerType.MANUAL,
         )
         return RunDispatchResult(search_run_id=search_run_id, state=dict(state))
-
-
-__all__ = ["ManualRunService"]

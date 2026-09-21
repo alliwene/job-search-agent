@@ -14,15 +14,15 @@ from job_notifier.domain.enums import (
     SearchRunStatus,
     TriggerType,
 )
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobPosting,
-    JobSearchSchedule,
-    Notification,
     RawJob,
     SearchPreferences,
-    SearchRun,
 )
+from job_notifier.domain.notifications import Notification
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
+from job_notifier.domain.schedules import JobSearchSchedule
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 
 

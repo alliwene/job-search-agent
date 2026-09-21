@@ -1,7 +1,6 @@
 """One execution boundary shared by scheduled and manual job-search runs."""
 
 import logging
-from typing import Protocol
 from uuid import UUID
 
 from job_notifier.config import Settings
@@ -17,21 +16,6 @@ from job_notifier.observability.tracing import (
 from job_notifier.observability.usage import collect_llm_usage
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.usage import persist_run_usage
-
-
-class SearchRunExecutor(Protocol):
-    """Invoke the single reusable graph from any trusted trigger."""
-
-    async def execute(
-        self,
-        *,
-        user_id: UUID,
-        search_run_id: UUID,
-        schedule_id: UUID | None,
-        trigger_type: TriggerType,
-    ) -> JobSearchState:
-        """Execute one identified workflow invocation."""
-        ...
 
 
 class JobSearchRunExecutor:
@@ -134,6 +118,3 @@ def create_search_run_executor(
         runner=create_job_search_graph_runner(settings),
         notifications=selected_notifications,
     )
-
-
-__all__ = ["JobSearchRunExecutor", "SearchRunExecutor", "create_search_run_executor"]

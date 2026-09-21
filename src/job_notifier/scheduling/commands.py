@@ -3,7 +3,7 @@
 from uuid import UUID
 
 from job_notifier.config import Settings
-from job_notifier.domain.models import JobSearchSchedule
+from job_notifier.domain.schedules import JobSearchSchedule
 from job_notifier.persistence.database import Database
 from job_notifier.scheduling.dispatcher import DueScheduleDispatcher
 from job_notifier.scheduling.executor import JobSearchRunExecutor, create_search_run_executor
@@ -118,13 +118,3 @@ async def delete_schedule_command(
         )
     finally:
         await database.dispose()
-
-
-__all__ = [
-    "create_schedule_command",
-    "delete_schedule_command",
-    "dispatch_due_command",
-    "list_schedules_command",
-    "run_now_command",
-    "update_schedule_command",
-]

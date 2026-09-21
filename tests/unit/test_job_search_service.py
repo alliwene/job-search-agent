@@ -6,7 +6,7 @@ from uuid import UUID
 
 import pytest
 
-from job_notifier.domain.models import (
+from job_notifier.domain.jobs import (
     JobSearchRequest,
     ProviderSearchTarget,
     RawJob,

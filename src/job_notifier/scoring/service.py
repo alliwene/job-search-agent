@@ -2,8 +2,14 @@
 
 import asyncio
 from collections.abc import Sequence
+from typing import Protocol
 
-from job_notifier.domain.models import CandidateProfile, JobPosting, SearchPreferences
+from job_notifier.domain.jobs import (
+    JobPosting,
+    SearchPreferences,
+)
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.scoring import JobMatchScore
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
     safe_scoring_task_inputs,
@@ -21,7 +27,23 @@ from job_notifier.scoring.models import (
     ScoringRunResult,
 )
 from job_notifier.scoring.ranking import rank_scored_jobs, select_ranked_jobs
-from job_notifier.scoring.scorer import JobScorer
+
+
+class JobScorer(Protocol):
+    @property
+    def scorer_version(self) -> str: ...
+
+    @property
+    def model_name(self) -> str: ...
+
+    async def score(
+        self,
+        *,
+        profile: CandidateProfile,
+        preferences: SearchPreferences,
+        job: JobPosting,
+        policy: ScoringPolicy,
+    ) -> JobMatchScore: ...
 
 
 class JobScoringService:

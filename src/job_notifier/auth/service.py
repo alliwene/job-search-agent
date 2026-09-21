@@ -7,11 +7,10 @@ from uuid import UUID, uuid4
 from sqlalchemy.exc import IntegrityError
 
 from job_notifier.auth.exceptions import AuthenticationError, AuthorizationError
-from job_notifier.auth.models import AuthenticatedPrincipal, PrincipalType, UserIdentity
-from job_notifier.domain.models import User
-from job_notifier.persistence.unit_of_work import UnitOfWork
+from job_notifier.domain.unit_of_work import UserUnitOfWork
+from job_notifier.domain.users import AuthenticatedPrincipal, PrincipalType, User, UserIdentity
 
-UnitOfWorkFactory = Callable[[], UnitOfWork]
+UnitOfWorkFactory = Callable[[], UserUnitOfWork]
 Clock = Callable[[], datetime]
 UuidFactory = Callable[[], UUID]
 
@@ -163,6 +162,3 @@ class IdentityService:
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("identity clock must be timezone-aware")
         return now
-
-
-__all__ = ["IdentityService"]

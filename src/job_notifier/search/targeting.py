@@ -1,6 +1,6 @@
 """Deterministic per-user provider geography derived from explicit preferences."""
 
-from job_notifier.domain.models import (
+from job_notifier.domain.jobs import (
     ProviderSearchTarget,
     SearchPreferences,
     SearchQuery,
@@ -84,6 +84,3 @@ def _preferred_location(
 
 def _optional_country(country: str | None) -> tuple[str, ...]:
     return (country,) if country is not None else ()
-
-
-__all__ = ["resolve_provider_targets"]

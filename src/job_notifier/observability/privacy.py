@@ -6,14 +6,27 @@ from contextvars import ContextVar
 from typing import Any, Protocol, cast
 from urllib.parse import urlsplit, urlunsplit
 
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobSearchRequest,
-    ProfileFacts,
     RawJob,
     SearchQuery,
 )
+from job_notifier.domain.profiles import (
+    CandidateProfile,
+    ProfileFacts,
+)
 from job_notifier.domain.scoring import JobMatchScore
+
+
+class ProfileExtractionFailure(Protocol):
+    error_code: str
+    error_origin: str
+    cause_type: str | None
+    detail: str
+    model_name: str | None
+    retryable: bool
+    provider_status_code: int | None
+
 
 _TRACE_SCHEMA_KEY = "trace_schema"
 _INCLUDE_PROVIDER_SEARCH_CONTENT = ContextVar(
@@ -169,16 +182,6 @@ _GRAPH_NODE_NAMES = frozenset(
 _GRAPH_ROUTE_NAMES = frozenset({*_GRAPH_NODE_NAMES, "__end__"})
 
 
-class _ProfileExtractionFailure(Protocol):
-    error_code: str
-    error_origin: str
-    cause_type: str | None
-    detail: str
-    model_name: str | None
-    retryable: bool
-    provider_status_code: int | None
-
-
 def safe_trace_payload(schema: str, **values: object) -> dict[str, object]:
     """Mark one already-redacted projection for the client-level allowlist."""
     return {_TRACE_SCHEMA_KEY: schema, **values}
@@ -304,7 +307,7 @@ def safe_profile_extraction_error(
 ) -> tuple[str, dict[str, object]]:
     """Expose classified extraction diagnostics without raw model output."""
     if type(error).__name__ == "ProfileExtractionError":
-        failure = cast(_ProfileExtractionFailure, error)
+        failure = cast(ProfileExtractionFailure, error)
         detail = failure.detail
         values = _profile_extraction_trace_values(failure)
     else:
@@ -566,7 +569,7 @@ def safe_website_ingestion_output(output: object) -> dict[str, object]:
 def safe_website_ingestion_error(error: Exception) -> tuple[str, dict[str, object]]:
     """Expose only controlled personalization error types and messages."""
     if type(error).__name__ == "ProfileExtractionError":
-        failure = cast(_ProfileExtractionFailure, error)
+        failure = cast(ProfileExtractionFailure, error)
         return (
             f"website ingestion failed: {failure.detail}",
             safe_trace_payload(
@@ -695,7 +698,7 @@ def _trace_payload_with_schemas(
 
 
 def _profile_extraction_trace_values(
-    error: _ProfileExtractionFailure,
+    error: ProfileExtractionFailure,
 ) -> dict[str, object]:
     values: dict[str, object] = {
         "error_type": type(error).__name__,

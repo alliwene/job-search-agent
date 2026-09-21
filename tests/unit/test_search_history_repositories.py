@@ -34,14 +34,16 @@ from job_notifier.domain.history import (
     SearchProviderRun,
     SearchQueryRecord,
 )
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobPosting,
+    SearchQuery,
+)
+from job_notifier.domain.notifications import (
     Notification,
     NotificationResult,
-    SearchQuery,
-    SearchRun,
 )
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 from job_notifier.persistence.history import SearchHistoryService
 from job_notifier.persistence.orm import (

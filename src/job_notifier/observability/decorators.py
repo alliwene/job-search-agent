@@ -74,6 +74,3 @@ def trace_boundary(
         return cast(Callable[P, Awaitable[R]], traced)
 
     return decorate
-
-
-__all__ = ["trace_boundary"]

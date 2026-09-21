@@ -9,26 +9,22 @@ from uuid import UUID, uuid4
 from job_notifier.constants import CONFIGURATION_VERSION, GRAPH_VERSION
 from job_notifier.domain.enums import TriggerType
 from job_notifier.domain.history import SearchHistory
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobPosting,
     JobSearchRequest,
     RawJob,
     SearchPreferences,
-    SearchRun,
+    SearchQuery,
 )
-from job_notifier.llm.query_generator import SearchQueryGenerator
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
 from job_notifier.scoring.models import (
     FilterDecision,
     RankedSelectionResult,
     ScoredJob,
     ScoringBatchResult,
 )
-from job_notifier.search.models import (
-    DeduplicationResult,
-    NormalizedJobsResult,
-    RawSearchResult,
-)
+from job_notifier.search.models import DeduplicationResult, NormalizedJobsResult, RawSearchResult
 
 from .artifacts import RunArtifacts
 
@@ -45,79 +41,6 @@ class ProfileSnapshot:
     historical_jobs: tuple[JobPosting, ...] = ()
 
 
-class ProfileLoader(Protocol):
-    """Resolve one user's current immutable personalization snapshot."""
-
-    async def load(self, *, user_id: UUID) -> ProfileSnapshot:
-        """Load a current profile, explicit preferences, and bounded job history."""
-        ...
-
-
-class SearchWorkflowService(Protocol):
-    """Granular Phase 3 operations coordinated by graph nodes."""
-
-    async def search_sources(self, request: JobSearchRequest) -> RawSearchResult:
-        """Search enabled providers with failure isolation."""
-        ...
-
-    def normalize_jobs(self, raw_jobs: Sequence[RawJob]) -> NormalizedJobsResult:
-        """Normalize raw provider listings."""
-        ...
-
-    def deduplicate_jobs(
-        self,
-        jobs: Sequence[JobPosting],
-        *,
-        historical_jobs: Sequence[JobPosting] = (),
-    ) -> DeduplicationResult:
-        """Deduplicate normalized jobs within and across runs."""
-        ...
-
-
-class ScoringWorkflowService(Protocol):
-    """Granular Phase 4 operations coordinated by graph nodes."""
-
-    def hard_filter(
-        self,
-        *,
-        jobs: Sequence[JobPosting],
-        preferences: SearchPreferences,
-    ) -> tuple[FilterDecision, ...]:
-        """Apply deterministic hard filters."""
-        ...
-
-    async def score_jobs(
-        self,
-        *,
-        filter_decisions: Sequence[FilterDecision],
-        profile: CandidateProfile,
-        preferences: SearchPreferences,
-    ) -> ScoringBatchResult:
-        """Score eligible jobs with failure isolation."""
-        ...
-
-    def rank_and_select(
-        self,
-        *,
-        scored_jobs: Sequence[ScoredJob],
-        preferences: SearchPreferences,
-    ) -> RankedSelectionResult:
-        """Rank scores and choose the bounded leading prefix."""
-        ...
-
-
-class SearchHistoryStore(Protocol):
-    """Durable search-history operations required by the workflow."""
-
-    async def persist(self, history: SearchHistory) -> None:
-        """Persist a complete run history atomically."""
-        ...
-
-    async def update_run(self, run: SearchRun) -> SearchRun:
-        """Finalize a previously persisted running summary."""
-        ...
-
-
 @dataclass(frozen=True, slots=True)
 class NotificationDispatch:
     """Idempotency-aware notification outcome returned to graph orchestration."""
@@ -131,18 +54,71 @@ class NotificationDispatch:
             raise ValueError("sent_count must fit within notification_ids")
 
 
-class NotificationCoordinator(Protocol):
-    """Build, persist, and deliver a notification without leaking channel details."""
+class ProfileLoader(Protocol):
+    async def load(self, *, user_id: UUID) -> ProfileSnapshot: ...
 
+
+class SearchQueryGenerator(Protocol):
+    async def generate(
+        self,
+        *,
+        profile: CandidateProfile,
+        preferences: SearchPreferences,
+        max_queries: int,
+    ) -> tuple[SearchQuery, ...]: ...
+
+
+class SearchWorkflowService(Protocol):
+    async def search_sources(self, request: JobSearchRequest) -> RawSearchResult: ...
+
+    def normalize_jobs(self, raw_jobs: Sequence[RawJob]) -> NormalizedJobsResult: ...
+
+    def deduplicate_jobs(
+        self,
+        jobs: Sequence[JobPosting],
+        *,
+        historical_jobs: Sequence[JobPosting] = (),
+    ) -> DeduplicationResult: ...
+
+
+class ScoringWorkflowService(Protocol):
+    def hard_filter(
+        self,
+        *,
+        jobs: Sequence[JobPosting],
+        preferences: SearchPreferences,
+    ) -> tuple[FilterDecision, ...]: ...
+
+    async def score_jobs(
+        self,
+        *,
+        filter_decisions: Sequence[FilterDecision],
+        profile: CandidateProfile,
+        preferences: SearchPreferences,
+    ) -> ScoringBatchResult: ...
+
+    def rank_and_select(
+        self,
+        *,
+        scored_jobs: Sequence[ScoredJob],
+        preferences: SearchPreferences,
+    ) -> RankedSelectionResult: ...
+
+
+class SearchHistoryStore(Protocol):
+    async def persist(self, history: SearchHistory) -> None: ...
+
+    async def update_run(self, run: SearchRun) -> SearchRun: ...
+
+
+class NotificationCoordinator(Protocol):
     async def notify(
         self,
         *,
         user_id: UUID,
         search_run_id: UUID,
         selected_jobs: Sequence[ScoredJob],
-    ) -> NotificationDispatch:
-        """Return a sent or already-sent idempotent delivery outcome."""
-        ...
+    ) -> NotificationDispatch: ...
 
 
 @dataclass(frozen=True, slots=True)

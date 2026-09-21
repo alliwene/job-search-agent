@@ -4,7 +4,10 @@ from collections.abc import Sequence
 
 import pytest
 
-from job_notifier.domain.models import JobSearchRequest, RawJob
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    RawJob,
+)
 from job_notifier.search.exceptions import ProviderRegistryError
 from job_notifier.search.registry import ProviderRegistration, ProviderRegistry
 

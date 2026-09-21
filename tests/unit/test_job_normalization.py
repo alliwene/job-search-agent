@@ -10,7 +10,7 @@ from job_notifier.domain.enums import (
     VisaSponsorship,
     WorkArrangement,
 )
-from job_notifier.domain.models import RawJob
+from job_notifier.domain.jobs import RawJob
 from job_notifier.search.exceptions import JobNormalizationError
 from job_notifier.search.fingerprinting import job_fingerprint
 from job_notifier.search.normalization import (

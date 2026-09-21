@@ -1,30 +1,13 @@
 """User repository contract and SQLAlchemy implementation."""
 
 from datetime import UTC
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_notifier.domain.models import User
+from job_notifier.domain.users import User
 from job_notifier.persistence.orm import UserRow
-
-
-class UserRepository(Protocol):
-    """Persistence operations for top-level ownership records."""
-
-    async def add(self, user: User) -> None:
-        """Stage a new user for persistence."""
-        ...
-
-    async def get(self, user_id: UUID) -> User | None:
-        """Return a user by its ownership identifier."""
-        ...
-
-    async def set_active(self, user_id: UUID, *, is_active: bool) -> User | None:
-        """Update the user's enabled state without deleting history."""
-        ...
 
 
 class SqlAlchemyUserRepository:

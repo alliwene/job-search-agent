@@ -50,6 +50,3 @@ async def persist_run_usage(
                 setattr(row, field, value)
         await session.commit()
         return True
-
-
-__all__ = ["persist_run_usage"]

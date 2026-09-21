@@ -1,7 +1,7 @@
 """LangSmith root execution, privacy controls, and PostgreSQL correlation."""
 
 from dataclasses import dataclass
-from typing import Any, Protocol, cast
+from typing import Protocol, cast
 
 from langchain_core.runnables import RunnableConfig
 from langsmith import Client, trace, tracing_context
@@ -20,17 +20,13 @@ from job_notifier.observability.privacy import (
 
 
 class CompiledGraph(Protocol):
-    """Minimal compiled-graph surface consumed by the observable runner."""
-
     async def ainvoke(
         self,
         input: dict[str, object],
         config: RunnableConfig | None = None,
         *,
         context: RunContext,
-    ) -> dict[str, Any]:
-        """Execute one graph invocation."""
-        ...
+    ) -> dict[str, object]: ...
 
 
 @dataclass(frozen=True, slots=True)

@@ -12,22 +12,20 @@ from sqlalchemy import String, Text, UniqueConstraint
 
 from job_notifier.config import DatabaseSettings
 from job_notifier.constants import DATABASE_SCHEMA_REVISION
-from job_notifier.persistence.database import Database
-from job_notifier.persistence.orm import Base
-from job_notifier.persistence.repositories.jobs import (
+from job_notifier.domain.history_repositories import (
     JobEvaluationRepository,
     JobFilterResultRepository,
     JobObservationRepository,
-    JobRepository,
-)
-from job_notifier.persistence.repositories.notifications import NotificationRepository
-from job_notifier.persistence.repositories.profiles import CandidateProfileRepository
-from job_notifier.persistence.repositories.runs import (
     SearchProviderRunRepository,
     SearchQueryRepository,
     SearchRunRepository,
 )
-from job_notifier.persistence.repositories.schedules import ScheduleRepository
+from job_notifier.domain.jobs import JobRepository
+from job_notifier.domain.notifications import NotificationRepository
+from job_notifier.domain.profiles import CandidateProfileRepository
+from job_notifier.domain.schedules import ScheduleRepository
+from job_notifier.persistence.database import Database
+from job_notifier.persistence.orm import Base
 
 _PROJECT_ROOT = Path(__file__).parents[2]
 _MIGRATION_NAME = re.compile(

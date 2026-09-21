@@ -8,7 +8,10 @@ import pytest
 from openai import APITimeoutError, AsyncOpenAI, RateLimitError
 
 from job_notifier.config import Environment, LLMSettings, Settings
-from job_notifier.domain.models import ExtractedResumeProfile, ExtractedWebsiteProfile
+from job_notifier.domain.profiles import (
+    ExtractedResumeProfile,
+    ExtractedWebsiteProfile,
+)
 from job_notifier.exceptions import ConfigurationError
 from job_notifier.persistence.database import Database
 from job_notifier.personalization.exceptions import ProfileExtractionError

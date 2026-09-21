@@ -10,7 +10,10 @@ from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 from uuid import UUID, uuid5
 
 from job_notifier.domain.enums import VisaSponsorship, WorkArrangement
-from job_notifier.domain.models import JobPosting, RawJob
+from job_notifier.domain.jobs import (
+    JobPosting,
+    RawJob,
+)
 from job_notifier.search.exceptions import JobNormalizationError
 from job_notifier.search.fingerprinting import canonical_job_key, job_content_hash
 

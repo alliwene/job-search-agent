@@ -1,82 +1,14 @@
 """Ownership-scoped schedule repository and transactional due-run claiming."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID, uuid4
 
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_notifier.domain.models import JobSearchSchedule
+from job_notifier.domain.schedules import JobSearchSchedule, ScheduleClaim
 from job_notifier.persistence.orm import ScheduleRow, UserRow
-
-
-@dataclass(frozen=True, slots=True)
-class ScheduleClaim:
-    """A leased due occurrence that only its claim token may finalize."""
-
-    schedule: JobSearchSchedule
-    claim_token: UUID
-    scheduled_for: datetime
-    claimed_until: datetime
-
-
-class ScheduleRepository(Protocol):
-    """Multiple independent schedules per user."""
-
-    async def add(self, schedule: JobSearchSchedule) -> None:
-        """Stage a schedule."""
-        ...
-
-    async def get(self, *, user_id: UUID, schedule_id: UUID) -> JobSearchSchedule | None:
-        """Return a schedule only when it belongs to the supplied user."""
-        ...
-
-    async def list_for_user(self, *, user_id: UUID) -> Sequence[JobSearchSchedule]:
-        """List all schedules belonging to one user."""
-        ...
-
-    async def update(self, schedule: JobSearchSchedule) -> JobSearchSchedule | None:
-        """Replace mutable schedule fields without changing ownership."""
-        ...
-
-    async def delete(self, *, user_id: UUID, schedule_id: UUID) -> bool:
-        """Delete one user-owned schedule while retaining run history."""
-        ...
-
-    async def claim_due(
-        self,
-        *,
-        now: datetime,
-        claimed_until: datetime,
-        limit: int,
-    ) -> Sequence[ScheduleClaim]:
-        """Lease due schedules belonging to active users using skip-locked rows."""
-        ...
-
-    async def complete_claim(
-        self,
-        *,
-        user_id: UUID,
-        schedule_id: UUID,
-        claim_token: UUID,
-        last_run_at: datetime,
-        next_run_at: datetime,
-    ) -> JobSearchSchedule | None:
-        """Advance an occurrence only while the caller still owns its lease."""
-        ...
-
-    async def release_claim(
-        self,
-        *,
-        user_id: UUID,
-        schedule_id: UUID,
-        claim_token: UUID,
-    ) -> bool:
-        """Release a failed occurrence for a later retry."""
-        ...
 
 
 class SqlAlchemyScheduleRepository:
@@ -278,6 +210,3 @@ def _aware_required(value: datetime | None) -> datetime:
     if aware is None:
         raise ValueError("claimed schedule is missing next_run_at")
     return aware
-
-
-__all__ = ["ScheduleClaim", "ScheduleRepository", "SqlAlchemyScheduleRepository"]

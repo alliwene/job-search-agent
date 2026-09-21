@@ -6,7 +6,10 @@ from uuid import UUID
 import pytest
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import ProfileFacts, ProfileSource
+from job_notifier.domain.profiles import (
+    ProfileFacts,
+    ProfileSource,
+)
 from job_notifier.personalization.exceptions import ProfileMergeError
 from job_notifier.personalization.hashing import facts_content_hash, source_processing_key
 from job_notifier.personalization.profile_merger import ProfileMerger

@@ -9,7 +9,10 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
 from job_notifier.domain.enums import EmploymentType, WorkArrangement
-from job_notifier.domain.models import JobSearchRequest, RawJob
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    RawJob,
+)
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
     safe_provider_search_error,
@@ -271,6 +274,3 @@ def _employment_type(value: str | None) -> EmploymentType | None:
         "internship": EmploymentType.INTERNSHIP,
     }
     return mapping.get(normalized)
-
-
-__all__ = ["JOOBLE_PROVIDER_NAME", "JoobleProvider"]

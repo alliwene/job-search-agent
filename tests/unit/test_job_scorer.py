@@ -11,7 +11,11 @@ from openai import AsyncOpenAI
 from pydantic import ValidationError
 
 from job_notifier.domain.enums import JobRecommendation, WorkArrangement
-from job_notifier.domain.models import CandidateProfile, JobPosting, SearchPreferences
+from job_notifier.domain.jobs import (
+    JobPosting,
+    SearchPreferences,
+)
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.scoring.exceptions import JobScoringError
 from job_notifier.scoring.models import ScoringPolicy, ScoringWeights, StructuredJobScore
 from job_notifier.scoring.prompts import SCORE_JOB_PROMPT_VERSION

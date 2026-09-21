@@ -2,12 +2,11 @@
 
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.history import SearchHistoryService, create_search_history_service
-from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork, UnitOfWork
+from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 
 __all__ = [
     "Database",
     "SearchHistoryService",
     "SqlAlchemyUnitOfWork",
-    "UnitOfWork",
     "create_search_history_service",
 ]

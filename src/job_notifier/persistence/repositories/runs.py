@@ -2,7 +2,6 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
@@ -10,62 +9,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_notifier.domain.enums import SearchRunStatus
 from job_notifier.domain.history import SearchProviderRun, SearchQueryRecord
-from job_notifier.domain.models import SearchQuery, SearchRun
+from job_notifier.domain.jobs import SearchQuery
+from job_notifier.domain.runs import SearchRun
 from job_notifier.persistence.orm import SearchProviderRunRow, SearchQueryRow, SearchRunRow
-
-
-class SearchRunRepository(Protocol):
-    """Search-run business history."""
-
-    async def add(self, run: SearchRun) -> None:
-        """Stage a new run summary."""
-        ...
-
-    async def update(self, run: SearchRun) -> SearchRun | None:
-        """Replace the mutable summary only when the run belongs to the same user."""
-        ...
-
-    async def get(self, *, user_id: UUID, run_id: UUID) -> SearchRun | None:
-        """Return a run only when it belongs to the supplied user."""
-        ...
-
-    async def list_recent(self, *, user_id: UUID, limit: int) -> Sequence[SearchRun]:
-        """List one user's recent runs newest-first."""
-        ...
-
-
-class SearchQueryRepository(Protocol):
-    """Append-only generated-query history."""
-
-    async def add(self, record: SearchQueryRecord) -> None:
-        """Stage one query under its owning run."""
-        ...
-
-    async def list_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[SearchQueryRecord]:
-        """Return the queries generated for one user-owned run."""
-        ...
-
-
-class SearchProviderRunRepository(Protocol):
-    """Append-only provider invocation history."""
-
-    async def add(self, provider_run: SearchProviderRun) -> None:
-        """Stage one provider outcome."""
-        ...
-
-    async def list_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[SearchProviderRun]:
-        """Return provider outcomes for one user-owned run."""
-        ...
 
 
 class SqlAlchemySearchRunRepository:

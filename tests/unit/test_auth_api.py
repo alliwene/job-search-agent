@@ -22,12 +22,40 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from job_notifier.api.app import create_app
-from job_notifier.api.management import ManagementService
 from job_notifier.api.runtime import ApiRuntime
+from job_notifier.api.use_cases import ApiUseCases
+from job_notifier.application import (
+    CreateSchedule,
+    CreateUser,
+    DeleteSchedule,
+    DispatchDue,
+    GetJob,
+    GetMe,
+    GetPreferences,
+    GetProfile,
+    GetRun,
+    ListJobs,
+    ListRuns,
+    ListSchedules,
+    Liveness,
+    Metrics,
+    PatchPreferences,
+    PutPreferences,
+    RunSearch,
+    UpdateSchedule,
+    UpdateUser,
+    UploadResume,
+    UploadWebsites,
+)
+from job_notifier.application import (
+    Readiness as ReadinessUseCase,
+)
 from job_notifier.auth.service import IdentityService
 from job_notifier.auth.verifier import Auth0AccessTokenVerifier, JwksKeyResolver
-from job_notifier.config import AuthSettings, Environment, MonitoringSettings, Settings
-from job_notifier.domain.models import CandidateProfile, SearchPreferences, SearchRun
+from job_notifier.config import AuthSettings, Environment, Settings
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
 from job_notifier.exceptions import ConfigurationError
 from job_notifier.observability.operations import Readiness
 from job_notifier.persistence.orm import Base, CandidateProfileRow, CandidateProfileVersionRow
@@ -130,19 +158,24 @@ class _Personalizer:
         )
 
 
-class _RunHistoryManagement:
+class _GetRun:
     def __init__(self, run: SearchRun) -> None:
         self.run = run
 
-    async def list_runs(self, *, user_id: UUID, limit: int) -> tuple[SearchRun, ...]:
-        assert user_id == self.run.user_id
-        assert limit == 25
-        return (self.run,)
-
-    async def get_run(self, *, user_id: UUID, run_id: UUID) -> SearchRun:
-        assert user_id == self.run.user_id
+    async def execute(self, *, principal: object, run_id: UUID) -> SearchRun:
+        del principal
         assert run_id == self.run.id
         return self.run
+
+
+class _ListRuns:
+    def __init__(self, run: SearchRun) -> None:
+        self.run = run
+
+    async def execute(self, *, principal: object, limit: int) -> list[SearchRun]:
+        del principal
+        assert limit == 25
+        return [self.run]
 
 
 @asynccontextmanager
@@ -178,7 +211,6 @@ class _ApiTestContext:
     client: httpx.AsyncClient
     jwks_client: httpx.AsyncClient
     schedules: ScheduleService
-    management: ManagementService
     manual_runs: _ManualRunner
     dispatcher: _Dispatcher
     personalizer: _Personalizer
@@ -236,7 +268,6 @@ async def _api_context(
     def unit_of_work_factory() -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(session_factory)
 
-    management = ManagementService(unit_of_work_factory=unit_of_work_factory)
     schedules = ScheduleService(
         unit_of_work_factory=unit_of_work_factory,
         clock=lambda: _NOW,
@@ -244,20 +275,46 @@ async def _api_context(
     manual_runs = _ManualRunner()
     dispatcher = _Dispatcher()
     personalizer = _Personalizer()
+    identities = IdentityService(
+        unit_of_work_factory=unit_of_work_factory,
+        provider="auth0",
+        auto_provision_users=auto_provision,
+        clock=lambda: _NOW,
+    )
+
+    def personalization_factory():
+        return _personalization_context(personalizer)
+
     runtime = ApiRuntime(
-        settings=settings,
         verifier=verifier,
-        identities=IdentityService(
-            unit_of_work_factory=unit_of_work_factory,
-            provider="auth0",
-            auto_provision_users=auto_provision,
-            clock=lambda: _NOW,
+        identities=identities,
+        use_cases=ApiUseCases(
+            create_user=CreateUser(identities, settings.auth.issuer),
+            get_me=GetMe(unit_of_work_factory),
+            update_user=UpdateUser(unit_of_work_factory),
+            get_profile=GetProfile(unit_of_work_factory),
+            upload_resume=UploadResume(
+                personalization_factory,
+                settings.personalization.max_resume_bytes,
+            ),
+            upload_websites=UploadWebsites(personalization_factory),
+            get_preferences=GetPreferences(unit_of_work_factory),
+            put_preferences=PutPreferences(unit_of_work_factory),
+            patch_preferences=PatchPreferences(unit_of_work_factory),
+            get_run=GetRun(unit_of_work_factory),
+            list_runs=ListRuns(unit_of_work_factory),
+            run_search=RunSearch(manual_runs),
+            dispatch_due=DispatchDue(dispatcher),
+            get_job=GetJob(unit_of_work_factory),
+            list_jobs=ListJobs(unit_of_work_factory),
+            create_schedule=CreateSchedule(schedules),
+            list_schedules=ListSchedules(schedules),
+            update_schedule=UpdateSchedule(schedules),
+            delete_schedule=DeleteSchedule(schedules),
+            liveness=Liveness(),
+            readiness=ReadinessUseCase(None),
+            metrics=Metrics(enabled=False, api_key=None, reader=None),
         ),
-        management=management,
-        schedules=schedules,
-        manual_runs=manual_runs,
-        dispatcher=dispatcher,
-        personalization_factory=lambda: _personalization_context(personalizer),
     )
     app = create_app(settings=settings, runtime=runtime)
     client = httpx.AsyncClient(
@@ -273,7 +330,6 @@ async def _api_context(
         client=client,
         jwks_client=jwks_client,
         schedules=schedules,
-        management=management,
         manual_runs=manual_runs,
         dispatcher=dispatcher,
         personalizer=personalizer,
@@ -306,12 +362,11 @@ async def test_me_fails_closed_and_maps_subject_to_one_internal_user() -> None:
 @pytest.mark.asyncio
 async def test_operational_endpoints_are_public_or_use_a_dedicated_secret() -> None:
     context = await _api_context()
-    context.runtime.health = _Health()
-    context.runtime.metrics = _Metrics()
-    context.runtime.settings.monitoring = MonitoringSettings(
-        _env_file=None,
+    context.runtime.use_cases.readiness = ReadinessUseCase(_Health())
+    context.runtime.use_cases.metrics = Metrics(
         enabled=True,
         api_key="metrics-secret",
+        reader=_Metrics(),
     )
     try:
         live = await context.client.get("/health/live")
@@ -348,7 +403,11 @@ async def test_uninvited_and_inactive_users_are_denied() -> None:
     try:
         initial = await context.client.get("/me", headers=_authorization(token))
         user_id = UUID(initial.json()["user_id"])
-        await context.management.set_user_active(user_id=user_id, is_active=False)
+        await context.runtime.use_cases.update_user.execute(
+            principal=object(),
+            user_id=user_id,
+            is_active=False,
+        )
         inactive = await context.client.get("/me", headers=_authorization(token))
     finally:
         await context.close()
@@ -507,10 +566,8 @@ async def test_run_routes_exclude_internal_error_message_from_public_response() 
             error_code="provider_partial_failure",
             error_message="provider:serpapi:provider_timeout",
         )
-        context.runtime.management = cast(
-            ManagementService,
-            _RunHistoryManagement(run),
-        )
+        context.runtime.use_cases.get_run = cast(GetRun, _GetRun(run))
+        context.runtime.use_cases.list_runs = cast(ListRuns, _ListRuns(run))
 
         detail = await context.client.get(f"/me/runs/{run.id}", headers=headers)
         listing = await context.client.get("/me/runs", headers=headers)
@@ -559,7 +616,9 @@ async def test_resume_and_website_routes_pass_only_resolved_owner_to_personaliza
 @pytest.mark.asyncio
 async def test_profile_route_maps_runtime_configuration_error_to_service_unavailable() -> None:
     context = await _api_context(raise_app_exceptions=False)
-    context.runtime.personalization_factory = _misconfigured_personalization_context
+    context.runtime.use_cases.upload_websites = UploadWebsites(
+        _misconfigured_personalization_context
+    )
     token = _token(subject="auth0|profile-writer", permissions=("profile:write",))
     try:
         response = await context.client.post(
@@ -577,7 +636,7 @@ async def test_profile_route_maps_runtime_configuration_error_to_service_unavail
 @pytest.mark.asyncio
 async def test_profile_route_returns_safe_structured_output_failure() -> None:
     context = await _api_context(raise_app_exceptions=False)
-    context.runtime.personalization_factory = _invalid_structured_output_context
+    context.runtime.use_cases.upload_websites = UploadWebsites(_invalid_structured_output_context)
     token = _token(subject="auth0|profile-writer", permissions=("profile:write",))
     try:
         response = await context.client.post(

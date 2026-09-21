@@ -2,52 +2,18 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Protocol, overload
+from typing import overload
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import ProfileFacts, ProfileSource
+from job_notifier.domain.profiles import (
+    ProfileFacts,
+    ProfileSource,
+)
 from job_notifier.persistence.orm import ProfileSourceRow
-
-
-class ProfileSourceRepository(Protocol):
-    """Immutable source history with explicit active-source transitions."""
-
-    async def find_processed(self, *, user_id: UUID, processing_key: str) -> ProfileSource | None:
-        """Find source evidence already produced by an identical pipeline input."""
-        ...
-
-    async def list_active(self, *, user_id: UUID) -> Sequence[ProfileSource]:
-        """List the current usable sources for one user."""
-        ...
-
-    async def add(self, source: ProfileSource, *, superseded_at: datetime) -> None:
-        """Add source evidence and supersede the previous record in the same source slot."""
-        ...
-
-    async def activate(
-        self,
-        *,
-        user_id: UUID,
-        source_id: UUID,
-        superseded_at: datetime,
-    ) -> ProfileSource | None:
-        """Reactivate historical evidence while superseding its current source slot."""
-        ...
-
-    async def deactivate_slot(
-        self,
-        *,
-        user_id: UUID,
-        source_type: ProfileSourceType,
-        source_key: str,
-        superseded_at: datetime,
-    ) -> None:
-        """Deactivate the current source in a slot without deleting its history."""
-        ...
 
 
 class SqlAlchemyProfileSourceRepository:

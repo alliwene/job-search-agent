@@ -19,13 +19,13 @@ from openai.types.responses.response_usage import (
 
 from job_notifier.config import CostGuardSettings, LangSmithSettings, Settings
 from job_notifier.domain.enums import TriggerType
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobSearchRequest,
     RawJob,
     SearchPreferences,
     SearchQuery,
 )
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.graph.context import RunContext, ServiceContainer
 from job_notifier.llm.query_generator import OpenAISearchQueryGenerator
 from job_notifier.observability.boundaries import send_notification

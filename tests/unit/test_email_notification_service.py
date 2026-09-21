@@ -19,16 +19,18 @@ from job_notifier.domain.enums import (
     SearchRunStatus,
     TriggerType,
 )
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobPosting,
+    SearchPreferences,
+)
+from job_notifier.domain.notifications import (
     Notification,
     NotificationResult,
-    SearchPreferences,
-    SearchRun,
-    User,
 )
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
 from job_notifier.domain.scoring import JobMatchScore
+from job_notifier.domain.users import User
 from job_notifier.notifications.exceptions import (
     NotificationDeliveryError,
     NotificationDestinationError,

@@ -1,46 +1,22 @@
 """Bounded due-schedule dispatcher with retry-safe occurrence identities."""
 
 import asyncio
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID, uuid5
 
 from job_notifier.domain.enums import TriggerType
+from job_notifier.domain.schedules import ScheduleClaim
 from job_notifier.exceptions import ScheduleClaimLostError
-from job_notifier.persistence.repositories.schedules import ScheduleClaim
-from job_notifier.scheduling.executor import SearchRunExecutor
 from job_notifier.scheduling.models import (
     DispatchBatchResult,
     DispatchOutcome,
     DispatchOutcomeStatus,
 )
+from job_notifier.scheduling.ports import DispatchScheduleStore, SearchRunExecutor
 
 Clock = Callable[[], datetime]
 _SCHEDULED_RUN_NAMESPACE = UUID("c6e6c03e-f8aa-4c99-a04d-dfe55c471a21")
-
-
-class DispatchScheduleStore(Protocol):
-    """Schedule persistence operations consumed by the worker."""
-
-    async def claim_due(
-        self,
-        *,
-        now: datetime,
-        limit: int,
-        lease_seconds: float,
-    ) -> Sequence[ScheduleClaim]: ...
-
-    async def complete_claim(
-        self,
-        *,
-        claim: ScheduleClaim,
-        completed_at: datetime,
-    ) -> object: ...
-
-    async def release_claim(self, claim: ScheduleClaim) -> bool: ...
-
-    async def search_run_exists(self, *, user_id: UUID, run_id: UUID) -> bool: ...
 
 
 def scheduled_search_run_id(*, schedule_id: UUID, scheduled_for: datetime) -> UUID:
@@ -197,6 +173,3 @@ class DueScheduleDispatcher:
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("dispatcher clock must return a timezone-aware datetime")
         return now
-
-
-__all__ = ["DueScheduleDispatcher", "scheduled_search_run_id"]

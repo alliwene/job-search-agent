@@ -8,7 +8,10 @@ import pytest
 
 from job_notifier.config import SearchSettings, Settings
 from job_notifier.domain.enums import EmploymentType, WorkArrangement
-from job_notifier.domain.models import JobSearchRequest, SearchQuery
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    SearchQuery,
+)
 from job_notifier.search.exceptions import (
     ProviderConfigurationError,
     ProviderResponseError,

@@ -2,7 +2,10 @@
 
 from uuid import UUID
 
-from job_notifier.domain.models import SearchPreferences, SearchQuery
+from job_notifier.domain.jobs import (
+    SearchPreferences,
+    SearchQuery,
+)
 from job_notifier.search.targeting import resolve_provider_targets
 
 

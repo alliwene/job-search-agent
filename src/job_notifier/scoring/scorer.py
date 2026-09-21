@@ -1,11 +1,14 @@
 """Provider-neutral scorer protocol and OpenAI Structured Outputs adapter."""
 
 import json
-from typing import Protocol
 
 from openai import AsyncOpenAI, OpenAIError
 
-from job_notifier.domain.models import CandidateProfile, JobPosting, SearchPreferences
+from job_notifier.domain.jobs import (
+    JobPosting,
+    SearchPreferences,
+)
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.domain.scoring import JobMatchScore
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import safe_job_score_inputs, safe_job_score_output
@@ -15,31 +18,6 @@ from job_notifier.scoring.models import ScoringPolicy, StructuredJobScore
 from job_notifier.scoring.prompts import SCORE_JOB_PROMPT, SCORE_JOB_PROMPT_VERSION
 
 OPENAI_JOB_SCORER_VERSION = "openai_responses_structured_v1"
-
-
-class JobScorer(Protocol):
-    """Score one eligible job without exposing a model provider to orchestration."""
-
-    @property
-    def scorer_version(self) -> str:
-        """Return a stable implementation and parameter fingerprint."""
-        ...
-
-    @property
-    def model_name(self) -> str:
-        """Return the provider model identifier used for evaluations."""
-        ...
-
-    async def score(
-        self,
-        *,
-        profile: CandidateProfile,
-        preferences: SearchPreferences,
-        job: JobPosting,
-        policy: ScoringPolicy,
-    ) -> JobMatchScore:
-        """Produce one validated, versioned score."""
-        ...
 
 
 class OpenAIJobScorer:

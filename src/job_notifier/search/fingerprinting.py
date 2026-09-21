@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from job_notifier.domain.models import JobPosting
+from job_notifier.domain.jobs import JobPosting
 from job_notifier.search.models import DuplicateReason
 
 

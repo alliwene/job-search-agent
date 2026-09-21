@@ -12,11 +12,11 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import (
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import (
     CandidateProfile,
     ProfileFacts,
     ProfileSource,
-    SearchPreferences,
 )
 from job_notifier.persistence.orm import Base, UserRow
 from job_notifier.persistence.repositories.profile_sources import (

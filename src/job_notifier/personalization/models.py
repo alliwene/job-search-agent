@@ -1,9 +1,27 @@
 """Application inputs and results for personalization workflows."""
 
 from dataclasses import dataclass, field
+from datetime import datetime
 from uuid import UUID
 
-from job_notifier.domain.models import CandidateProfile, ProfileFacts, SearchPreferences
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import (
+    CandidateProfile,
+    ProfileFacts,
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ParsedWebsite:
+    """Clean website text and reproducibility metadata."""
+
+    source_url: str
+    final_url: str
+    text: str = field(repr=False)
+    content_hash: str
+    fetched_at: datetime
+    http_status: int
+    parser_version: str = "website_html_v1"
 
 
 @dataclass(frozen=True, slots=True)

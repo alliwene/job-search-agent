@@ -4,14 +4,14 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from uuid import UUID
 
-from job_notifier.domain.models import (
-    CandidateProfile,
+from job_notifier.domain.jobs import (
     JobPosting,
     RawJob,
     SearchPreferences,
     SearchQuery,
-    SearchRun,
 )
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
 from job_notifier.scoring.models import (
     FilterDecision,
     ScoredJob,

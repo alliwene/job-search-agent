@@ -9,12 +9,16 @@ import httpx
 import pytest
 
 from job_notifier.domain.enums import EmploymentType, RemoteEligibilityScope, WorkArrangement
-from job_notifier.domain.models import JobSearchRequest, RawJob, SearchQuery
-from job_notifier.domain.protocols import JobSearchProvider
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    RawJob,
+    SearchQuery,
+)
 from job_notifier.search.providers.adzuna import AdzunaProvider
 from job_notifier.search.providers.himalayas import HimalayasProvider
 from job_notifier.search.providers.jooble import JoobleProvider
 from job_notifier.search.providers.serpapi import SerpApiProvider
+from job_notifier.search.registry import JobSearchProvider
 
 pytestmark = pytest.mark.contract
 

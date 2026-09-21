@@ -5,7 +5,12 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from time import monotonic
 
-from job_notifier.domain.models import JobPosting, JobSearchRequest, ProviderSearchTarget, RawJob
+from job_notifier.domain.jobs import (
+    JobPosting,
+    JobSearchRequest,
+    ProviderSearchTarget,
+    RawJob,
+)
 from job_notifier.search.deduplication import JobDeduplicator
 from job_notifier.search.exceptions import (
     AllProvidersFailedError,

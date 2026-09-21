@@ -12,7 +12,10 @@ from job_notifier.domain.enums import (
     VisaSponsorship,
     WorkArrangement,
 )
-from job_notifier.domain.models import JobPosting, SearchPreferences
+from job_notifier.domain.jobs import (
+    JobPosting,
+    SearchPreferences,
+)
 from job_notifier.domain.scoring import FilterResult
 from job_notifier.scoring.exceptions import ScoringConfigurationError
 

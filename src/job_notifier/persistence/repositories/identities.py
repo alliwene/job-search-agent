@@ -1,41 +1,13 @@
 """External-to-internal identity mapping persistence."""
 
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_notifier.auth.models import UserIdentity
+from job_notifier.domain.users import UserIdentity
 from job_notifier.persistence.orm import UserIdentityRow
-
-
-class UserIdentityRepository(Protocol):
-    """Append-safe identity lookup and last-seen tracking."""
-
-    async def add(self, identity: UserIdentity) -> None:
-        """Stage a new durable external subject mapping."""
-        ...
-
-    async def get_external(
-        self,
-        *,
-        provider: str,
-        issuer: str,
-        subject: str,
-    ) -> UserIdentity | None:
-        """Resolve one validated provider identity."""
-        ...
-
-    async def touch(
-        self,
-        identity_id: UUID,
-        *,
-        last_seen_at: datetime,
-    ) -> UserIdentity | None:
-        """Update last-seen time without changing ownership."""
-        ...
 
 
 class SqlAlchemyUserIdentityRepository:
@@ -109,6 +81,3 @@ def _to_domain(row: UserIdentityRow) -> UserIdentity:
             else row.last_seen_at.replace(tzinfo=UTC)
         ),
     )
-
-
-__all__ = ["SqlAlchemyUserIdentityRepository", "UserIdentityRepository"]

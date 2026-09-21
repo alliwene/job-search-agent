@@ -11,9 +11,9 @@ from cryptography.hazmat.primitives.asymmetric.rsa import RSAPrivateKey
 from jwt.algorithms import RSAAlgorithm
 
 from job_notifier.auth.exceptions import AuthenticationError
-from job_notifier.auth.models import PrincipalType
 from job_notifier.auth.verifier import Auth0AccessTokenVerifier, JwksKeyResolver
 from job_notifier.config import AuthSettings
+from job_notifier.domain.users import PrincipalType
 
 _ISSUER = "https://tenant.example.test/"
 _AUDIENCE = "https://api.job-notifier.example"

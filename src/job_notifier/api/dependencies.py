@@ -8,7 +8,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from job_notifier.api.runtime import ApiRuntime
 from job_notifier.auth.exceptions import AuthenticationError, AuthorizationError
-from job_notifier.auth.models import AuthenticatedPrincipal, PrincipalType
+from job_notifier.domain.users import AuthenticatedPrincipal, PrincipalType
 
 _bearer = HTTPBearer(auto_error=False)
 
@@ -71,12 +71,3 @@ def require_service_permission(
         return principal
 
     return dependency
-
-
-__all__ = [
-    "authenticated_principal",
-    "current_user",
-    "get_runtime",
-    "require_service_permission",
-    "require_user_permission",
-]

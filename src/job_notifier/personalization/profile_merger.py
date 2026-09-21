@@ -7,7 +7,11 @@ from uuid import UUID
 from pydantic import BaseModel
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import CandidateProfile, ProfileFacts, ProfileSource
+from job_notifier.domain.profiles import (
+    CandidateProfile,
+    ProfileFacts,
+    ProfileSource,
+)
 from job_notifier.personalization.exceptions import ProfileMergeError
 
 _SOURCE_PRIORITY = {

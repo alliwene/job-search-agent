@@ -4,7 +4,10 @@ import hashlib
 import json
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import CandidateProfile, ProfileFacts
+from job_notifier.domain.profiles import (
+    CandidateProfile,
+    ProfileFacts,
+)
 
 
 def hash_bytes(content: bytes) -> str:

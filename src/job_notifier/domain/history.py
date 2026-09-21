@@ -6,14 +6,14 @@ from uuid import UUID
 
 from pydantic import Field, field_validator, model_validator
 
+from job_notifier.domain.base import DomainModel
 from job_notifier.domain.enums import DuplicateReason, ProviderSearchStatus
-from job_notifier.domain.models import (
-    DomainModel,
+from job_notifier.domain.jobs import (
     JobPosting,
-    Notification,
     SearchQuery,
-    SearchRun,
 )
+from job_notifier.domain.notifications import Notification
+from job_notifier.domain.runs import SearchRun
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 
 

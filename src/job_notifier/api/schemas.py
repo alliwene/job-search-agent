@@ -14,7 +14,9 @@ from job_notifier.domain.enums import (
     TriggerType,
     WorkArrangement,
 )
-from job_notifier.domain.models import CandidateProfile, SearchPreferences, SearchRun
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import CandidateProfile
+from job_notifier.domain.runs import SearchRun
 from job_notifier.domain.scheduling import normalize_cron_expression
 
 
@@ -241,20 +243,3 @@ class SearchRunResponse(ApiModel):
     def from_domain(cls, run: SearchRun) -> Self:
         """Project one domain run through the public response-field allowlist."""
         return cls.model_validate(run.model_dump(include=set(cls.model_fields)))
-
-
-__all__ = [
-    "AdminUserCreateRequest",
-    "AdminUserUpdateRequest",
-    "DispatchResponse",
-    "ManualRunRequest",
-    "ManualRunResponse",
-    "MeResponse",
-    "ProfileUpdateResponse",
-    "ScheduleCreateRequest",
-    "ScheduleUpdateRequest",
-    "SearchPreferencesPatch",
-    "SearchRunResponse",
-    "UserResponse",
-    "WebsitesRequest",
-]

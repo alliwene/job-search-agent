@@ -1,15 +1,16 @@
 """Bounded, SSRF-aware personal-website fetching and relevant-text extraction."""
 
+from __future__ import annotations
+
 import asyncio
 import ipaddress
 import re
 import socket
 import unicodedata
 from collections.abc import Awaitable, Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from html.parser import HTMLParser
-from typing import Protocol
 from urllib.parse import urljoin
 
 import httpx
@@ -22,6 +23,7 @@ from job_notifier.observability.privacy import (
 )
 from job_notifier.personalization.exceptions import WebsiteFetchError
 from job_notifier.personalization.hashing import hash_bytes
+from job_notifier.personalization.models import ParsedWebsite
 from job_notifier.personalization.resume_parser import clean_profile_text
 
 WEBSITE_PARSER_VERSION = "website_html_v1"
@@ -62,27 +64,6 @@ _CHARSET = re.compile(r"charset\s*=\s*[\"']?([^;\s\"']+)", re.IGNORECASE)
 
 AddressResolver = Callable[[str, int], Awaitable[Sequence[str]]]
 Sleep = Callable[[float], Awaitable[None]]
-
-
-@dataclass(frozen=True, slots=True)
-class ParsedWebsite:
-    """Clean website text and reproducibility metadata."""
-
-    source_url: str
-    final_url: str
-    text: str = field(repr=False)
-    content_hash: str
-    fetched_at: datetime
-    http_status: int
-    parser_version: str = WEBSITE_PARSER_VERSION
-
-
-class WebsiteProfileParser(Protocol):
-    """Provider-neutral boundary for obtaining normalized website profile text."""
-
-    async def parse(self, url: str) -> ParsedWebsite:
-        """Return a normalized website document for extraction."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)

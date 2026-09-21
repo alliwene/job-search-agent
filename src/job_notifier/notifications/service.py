@@ -1,11 +1,15 @@
 """Persist-first coordination for one email digest per search run."""
 
 from collections.abc import Callable, Sequence
+from typing import Protocol
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from job_notifier.domain.enums import NotificationStatus
-from job_notifier.domain.models import Notification, NotificationResult
-from job_notifier.domain.protocols import NotificationProvider
+from job_notifier.domain.notifications import (
+    Notification,
+    NotificationResult,
+)
+from job_notifier.domain.unit_of_work import NotificationUnitOfWork
 from job_notifier.exceptions import EntityNotFoundError
 from job_notifier.graph.context import NotificationDispatch
 from job_notifier.notifications.exceptions import (
@@ -14,10 +18,15 @@ from job_notifier.notifications.exceptions import (
 )
 from job_notifier.notifications.templates import render_job_digest
 from job_notifier.persistence.history import SearchHistoryService
-from job_notifier.persistence.unit_of_work import UnitOfWork
 from job_notifier.scoring.models import ScoredJob
 
-UnitOfWorkFactory = Callable[[], UnitOfWork]
+UnitOfWorkFactory = Callable[[], NotificationUnitOfWork]
+
+
+class NotificationProvider(Protocol):
+    """Deliver a persisted notification intent through one channel."""
+
+    async def send(self, notification: Notification) -> NotificationResult: ...
 
 
 class EmailNotificationCoordinator:

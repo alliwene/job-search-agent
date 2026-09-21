@@ -11,3 +11,8 @@ __pycache__/
 .ty_cache/
 .railway/node_modules/
 scripts/
+
+graphify-out/
+build_spec.md 
+CONTEXT.md 
+!README.md

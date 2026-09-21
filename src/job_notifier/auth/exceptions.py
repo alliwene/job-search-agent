@@ -9,6 +9,3 @@ class AuthenticationError(JobNotifierError):
 
 class AuthorizationError(JobNotifierError):
     """A valid principal may not perform the requested action."""
-
-
-__all__ = ["AuthenticationError", "AuthorizationError"]

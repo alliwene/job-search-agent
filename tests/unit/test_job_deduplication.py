@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from job_notifier.domain.models import RawJob
+from job_notifier.domain.jobs import RawJob
 from job_notifier.search.deduplication import JobDeduplicator
 from job_notifier.search.models import DuplicateReason
 from job_notifier.search.normalization import JobNormalizer

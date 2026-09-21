@@ -6,7 +6,10 @@ import httpx
 import pytest
 
 from job_notifier.domain.enums import RemoteEligibilityScope, WorkArrangement
-from job_notifier.domain.models import JobSearchRequest, SearchQuery
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    SearchQuery,
+)
 from job_notifier.search.providers.himalayas import HimalayasProvider
 
 

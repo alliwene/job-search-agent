@@ -8,7 +8,8 @@ from uuid import UUID
 import pytest
 from openai import AsyncOpenAI
 
-from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.llm.query_generator import (
     GeneratedSearchQuery,
     GeneratedSearchQuerySet,

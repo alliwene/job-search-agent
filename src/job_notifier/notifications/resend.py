@@ -8,7 +8,10 @@ import httpx
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from job_notifier.domain.enums import NotificationStatus
-from job_notifier.domain.models import Notification, NotificationResult
+from job_notifier.domain.notifications import (
+    Notification,
+    NotificationResult,
+)
 
 
 class _ResendResponse(BaseModel):

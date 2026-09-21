@@ -2,14 +2,13 @@
 
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_notifier.domain.history import JobEvaluation, JobFilterRecord, JobObservation
-from job_notifier.domain.models import JobPosting
+from job_notifier.domain.jobs import JobPosting
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 from job_notifier.persistence.orm import (
     JobEvaluationRow,
@@ -17,108 +16,6 @@ from job_notifier.persistence.orm import (
     JobObservationRow,
     JobRow,
 )
-
-
-class JobRepository(Protocol):
-    """Canonical jobs viewed through a user's immutable observations."""
-
-    async def put(self, job: JobPosting) -> None:
-        """Insert a canonical job or refresh its latest representation."""
-        ...
-
-    async def get(self, *, user_id: UUID, job_id: UUID) -> JobPosting | None:
-        """Return a job only when it has been observed for the supplied user."""
-        ...
-
-    async def list_discovered_since(
-        self,
-        *,
-        user_id: UUID,
-        discovered_since: datetime,
-        limit: int,
-    ) -> Sequence[JobPosting]:
-        """List recently observed jobs for exactly one user."""
-        ...
-
-
-class JobObservationRepository(Protocol):
-    """Append-only provider discovery evidence."""
-
-    async def add(self, observation: JobObservation) -> None:
-        """Stage one immutable job observation."""
-        ...
-
-    async def list_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[JobObservation]:
-        """Return observations for one user-owned run."""
-        ...
-
-    async def list_for_job(
-        self,
-        *,
-        user_id: UUID,
-        job_id: UUID,
-        limit: int,
-    ) -> Sequence[JobObservation]:
-        """Return one user's discovery history for a canonical job."""
-        ...
-
-
-class JobFilterResultRepository(Protocol):
-    """Append-only deterministic filter decisions."""
-
-    async def add(self, record: JobFilterRecord) -> None:
-        """Stage one filter result."""
-        ...
-
-    async def list_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[JobFilterRecord]:
-        """Return filter outcomes for one user-owned run."""
-        ...
-
-
-class JobEvaluationRepository(Protocol):
-    """Append-only semantic evaluation history."""
-
-    async def add(self, evaluation: JobEvaluation) -> None:
-        """Stage one immutable evaluation."""
-        ...
-
-    async def list_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[JobEvaluation]:
-        """Return evaluations for one user-owned run."""
-        ...
-
-    async def list_for_job(
-        self,
-        *,
-        user_id: UUID,
-        job_id: UUID,
-        limit: int,
-    ) -> Sequence[JobEvaluation]:
-        """Return a user's historical evaluations of one canonical job."""
-        ...
-
-    async def list_selected_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[JobEvaluation]:
-        """Return selected evaluations in deterministic rank order."""
-        ...
 
 
 class SqlAlchemyJobRepository:

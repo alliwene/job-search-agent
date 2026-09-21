@@ -11,7 +11,7 @@ from job_notifier.domain.history import (
     SearchProviderRun,
     SearchQueryRecord,
 )
-from job_notifier.domain.models import SearchRun
+from job_notifier.domain.runs import SearchRun
 
 from .context import RunContext
 from .state import JobSearchState

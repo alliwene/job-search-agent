@@ -40,6 +40,3 @@ def next_utc_occurrence(
     if not isinstance(occurrence, datetime) or occurrence.tzinfo is None:
         raise ValueError("schedule calculation did not produce an aware datetime")
     return occurrence.astimezone(UTC)
-
-
-__all__ = ["next_utc_occurrence", "normalize_cron_expression"]

@@ -5,8 +5,9 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from job_notifier.domain.base import DomainModel
 from job_notifier.domain.enums import JobRecommendation
-from job_notifier.domain.models import DomainModel, JobPosting
+from job_notifier.domain.jobs import JobPosting
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
 from job_notifier.scoring.exceptions import JobScoringError
 

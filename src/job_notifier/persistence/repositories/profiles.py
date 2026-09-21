@@ -1,61 +1,17 @@
 """Ownership-scoped profile and preference repositories."""
 
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from job_notifier.domain.models import CandidateProfile, SearchPreferences
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.persistence.orm import (
     CandidateProfileRow,
     CandidateProfileVersionRow,
     SearchPreferencesRow,
 )
-
-
-class CandidateProfileRepository(Protocol):
-    """Append-only profile version storage."""
-
-    async def add(self, profile: CandidateProfile, *, content_hash: str) -> None:
-        """Stage an immutable candidate profile version."""
-        ...
-
-    async def get_latest_for_user(self, *, user_id: UUID) -> CandidateProfile | None:
-        """Return the newest profile version belonging to a user."""
-        ...
-
-    async def get_latest(self, *, user_id: UUID, profile_id: UUID) -> CandidateProfile | None:
-        """Return the newest version of a specific user-owned profile."""
-        ...
-
-    async def get_version(
-        self,
-        *,
-        user_id: UUID,
-        profile_id: UUID,
-        version: int,
-    ) -> CandidateProfile | None:
-        """Return an exact historical version belonging to a user."""
-        ...
-
-
-class SearchPreferencesRepository(Protocol):
-    """Current explicit search preferences for a user/profile."""
-
-    async def get(self, *, user_id: UUID, profile_id: UUID) -> SearchPreferences | None:
-        """Return preferences without crossing the user ownership boundary."""
-        ...
-
-    async def put(
-        self,
-        *,
-        user_id: UUID,
-        profile_id: UUID,
-        preferences: SearchPreferences,
-    ) -> None:
-        """Create or replace explicit preferences for a user/profile."""
-        ...
 
 
 class SqlAlchemyCandidateProfileRepository:

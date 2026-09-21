@@ -22,30 +22,34 @@ from job_notifier.domain.history import (
     SearchProviderRun,
     SearchQueryRecord,
 )
-from job_notifier.domain.models import (
+from job_notifier.domain.jobs import (
+    JobPosting,
+    JobSearchRequest,
+    ProviderSearchTarget,
+    RawJob,
+    SearchPreferences,
+    SearchQuery,
+)
+from job_notifier.domain.notifications import (
+    Notification,
+    NotificationResult,
+)
+from job_notifier.domain.operations import Readiness
+from job_notifier.domain.profiles import (
     CandidateProfile,
     Certification,
     Education,
     ExtractedResumeProfile,
     ExtractedWebsiteProfile,
-    JobPosting,
-    JobSearchRequest,
-    JobSearchSchedule,
-    Notification,
-    NotificationResult,
     ProfileFacts,
     ProfileSource,
-    ProviderSearchTarget,
-    RawJob,
-    SearchPreferences,
-    SearchQuery,
-    SearchRun,
-    User,
     WorkExperience,
 )
-from job_notifier.domain.protocols import JobSearchProvider, NotificationProvider
+from job_notifier.domain.runs import SearchRun
+from job_notifier.domain.schedules import JobSearchSchedule
 from job_notifier.domain.scheduling import next_utc_occurrence, normalize_cron_expression
 from job_notifier.domain.scoring import FilterResult, JobMatchScore
+from job_notifier.domain.users import User
 
 __all__ = [
     "CandidateProfile",
@@ -62,12 +66,10 @@ __all__ = [
     "JobObservation",
     "JobPosting",
     "JobRecommendation",
-    "JobSearchProvider",
     "JobSearchRequest",
     "JobSearchSchedule",
     "LocationPolicy",
     "Notification",
-    "NotificationProvider",
     "NotificationResult",
     "NotificationStatus",
     "ProfileFacts",
@@ -76,6 +78,7 @@ __all__ = [
     "ProviderSearchStatus",
     "ProviderSearchTarget",
     "RawJob",
+    "Readiness",
     "RemoteEligibilityScope",
     "SearchHistory",
     "SearchPreferences",

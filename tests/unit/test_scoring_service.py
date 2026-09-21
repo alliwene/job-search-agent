@@ -7,7 +7,11 @@ from uuid import UUID
 import pytest
 
 from job_notifier.domain.enums import JobRecommendation, WorkArrangement
-from job_notifier.domain.models import CandidateProfile, JobPosting, SearchPreferences
+from job_notifier.domain.jobs import (
+    JobPosting,
+    SearchPreferences,
+)
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.domain.scoring import JobMatchScore
 from job_notifier.scoring.exceptions import JobScoringError
 from job_notifier.scoring.filtering import HardFilter

@@ -13,18 +13,16 @@ from jwt.algorithms import RSAAlgorithm
 from jwt.exceptions import InvalidTokenError
 
 from job_notifier.auth.exceptions import AuthenticationError
-from job_notifier.auth.models import AuthenticatedPrincipal, PrincipalType
 from job_notifier.config import AuthSettings
+from job_notifier.domain.users import AuthenticatedPrincipal, PrincipalType
 
 MonotonicClock = Callable[[], float]
 
 
 class AccessTokenVerifier(Protocol):
-    """Provider-neutral access-token verification seam."""
+    """Validate one raw bearer token without exposing provider details."""
 
-    async def verify(self, token: str) -> AuthenticatedPrincipal:
-        """Validate a raw token and return only application-safe principal data."""
-        ...
+    async def verify(self, token: str) -> AuthenticatedPrincipal: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -192,11 +190,3 @@ def _permissions(claims: Mapping[str, object]) -> frozenset[str]:
     if not isinstance(raw_scope, str):
         raise AuthenticationError("access token scope claim is invalid")
     return frozenset((*raw_permissions, *raw_scope.split()))
-
-
-__all__ = [
-    "AccessTokenVerifier",
-    "Auth0AccessTokenVerifier",
-    "DisabledAccessTokenVerifier",
-    "JwksKeyResolver",
-]

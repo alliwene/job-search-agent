@@ -6,12 +6,17 @@ from uuid import UUID
 from sqlalchemy.exc import IntegrityError
 
 from job_notifier.domain.history import SearchHistory
-from job_notifier.domain.models import Notification, NotificationResult, SearchRun
+from job_notifier.domain.notifications import (
+    Notification,
+    NotificationResult,
+)
+from job_notifier.domain.runs import SearchRun
+from job_notifier.domain.unit_of_work import HistoryUnitOfWork
 from job_notifier.exceptions import EntityNotFoundError
 from job_notifier.persistence.database import Database
-from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork, UnitOfWork
+from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 
-UnitOfWorkFactory = Callable[[], UnitOfWork]
+UnitOfWorkFactory = Callable[[], HistoryUnitOfWork]
 
 
 def create_search_history_service(database: Database) -> "SearchHistoryService":

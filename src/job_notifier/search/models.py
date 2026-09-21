@@ -4,7 +4,10 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from job_notifier.domain.enums import DuplicateReason, ProviderSearchStatus
-from job_notifier.domain.models import JobPosting, RawJob
+from job_notifier.domain.jobs import (
+    JobPosting,
+    RawJob,
+)
 
 
 @dataclass(frozen=True, slots=True)

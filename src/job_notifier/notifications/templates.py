@@ -2,7 +2,7 @@
 
 from html import escape
 
-from job_notifier.domain.models import JobPosting
+from job_notifier.domain.jobs import JobPosting
 from job_notifier.scoring.models import ScoredJob
 
 

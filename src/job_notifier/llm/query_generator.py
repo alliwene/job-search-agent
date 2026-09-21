@@ -2,20 +2,19 @@
 
 import json
 from collections.abc import Callable
-from typing import Protocol
 from uuid import UUID, uuid4
 
 from openai import AsyncOpenAI, OpenAIError
 from pydantic import Field
 
-from job_notifier.domain.models import (
-    CandidateProfile,
-    DomainModel,
+from job_notifier.domain.base import DomainModel
+from job_notifier.domain.jobs import (
     SearchPreferences,
     SearchQuery,
 )
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.exceptions import JobNotifierError
-from job_notifier.llm.query_prompts import GENERATE_QUERIES_PROMPT, GENERATE_QUERIES_PROMPT_VERSION
+from job_notifier.llm.query_prompts import GENERATE_QUERIES_PROMPT
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
     safe_query_generation_inputs,
@@ -28,20 +27,6 @@ OPENAI_QUERY_GENERATOR_VERSION = "openai_responses_structured_v2"
 
 class QueryGenerationError(JobNotifierError):
     """Raised when structured query generation cannot produce a usable plan."""
-
-
-class SearchQueryGenerator(Protocol):
-    """Create bounded provider-neutral search queries from one profile snapshot."""
-
-    async def generate(
-        self,
-        *,
-        profile: CandidateProfile,
-        preferences: SearchPreferences,
-        max_queries: int,
-    ) -> tuple[SearchQuery, ...]:
-        """Return one or more validated search queries."""
-        ...
 
 
 class GeneratedSearchQuery(DomainModel):
@@ -160,14 +145,3 @@ class OpenAISearchQueryGenerator:
             )
             for query in tuple(unique.values())[:max_queries]
         )
-
-
-__all__ = [
-    "GENERATE_QUERIES_PROMPT_VERSION",
-    "OPENAI_QUERY_GENERATOR_VERSION",
-    "GeneratedSearchQuery",
-    "GeneratedSearchQuerySet",
-    "OpenAISearchQueryGenerator",
-    "QueryGenerationError",
-    "SearchQueryGenerator",
-]

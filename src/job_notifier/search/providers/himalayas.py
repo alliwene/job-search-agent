@@ -11,7 +11,10 @@ from job_notifier.domain.enums import (
     RemoteEligibilityScope,
     WorkArrangement,
 )
-from job_notifier.domain.models import JobSearchRequest, RawJob
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    RawJob,
+)
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
     safe_provider_search_error,

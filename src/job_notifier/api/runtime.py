@@ -1,14 +1,35 @@
 """Composition and resource ownership for the FastAPI management process."""
 
 from collections.abc import Awaitable, Callable
-from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
-from typing import Protocol
-from uuid import UUID
 
 import httpx
 
-from job_notifier.api.management import ManagementService
+from job_notifier.api.use_cases import ApiUseCases
+from job_notifier.application import (
+    CreateSchedule,
+    CreateUser,
+    DeleteSchedule,
+    DispatchDue,
+    GetJob,
+    GetMe,
+    GetPreferences,
+    GetProfile,
+    GetRun,
+    ListJobs,
+    ListRuns,
+    ListSchedules,
+    Liveness,
+    Metrics,
+    PatchPreferences,
+    PutPreferences,
+    Readiness,
+    RunSearch,
+    UpdateSchedule,
+    UpdateUser,
+    UploadResume,
+    UploadWebsites,
+)
 from job_notifier.auth.service import IdentityService
 from job_notifier.auth.verifier import (
     AccessTokenVerifier,
@@ -19,54 +40,27 @@ from job_notifier.auth.verifier import (
 from job_notifier.config import Settings
 from job_notifier.observability.operations import (
     DatabaseHealthService,
-    HealthChecker,
-    MetricsReader,
     PrometheusMetricsService,
 )
 from job_notifier.persistence.database import Database
 from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from job_notifier.personalization.factory import create_personalization_service
-from job_notifier.personalization.service import PersonalizationService
 from job_notifier.scheduling.dispatcher import DueScheduleDispatcher
-from job_notifier.scheduling.executor import SearchRunExecutor, create_search_run_executor
+from job_notifier.scheduling.executor import create_search_run_executor
 from job_notifier.scheduling.manual import ManualRunService
-from job_notifier.scheduling.models import DispatchBatchResult, RunDispatchResult
+from job_notifier.scheduling.ports import SearchRunExecutor
 from job_notifier.scheduling.service import ScheduleService
 
 CloseCallback = Callable[[], Awaitable[None]]
-PersonalizationFactory = Callable[[], AbstractAsyncContextManager[PersonalizationService]]
-
-
-class ManualRunner(Protocol):
-    """API-facing manual-run operation."""
-
-    async def run_now(self, *, user_id: UUID) -> RunDispatchResult:
-        """Execute one owner-resolved run."""
-        ...
-
-
-class ScheduleDispatcher(Protocol):
-    """API-facing machine dispatch operation."""
-
-    async def dispatch_due(self) -> DispatchBatchResult:
-        """Claim and execute one finite due batch."""
-        ...
 
 
 @dataclass(slots=True)
 class ApiRuntime:
     """Application services stored in app state, with one explicit close boundary."""
 
-    settings: Settings
     verifier: AccessTokenVerifier
     identities: IdentityService
-    management: ManagementService
-    schedules: ScheduleService
-    manual_runs: ManualRunner
-    dispatcher: ScheduleDispatcher
-    personalization_factory: PersonalizationFactory
-    health: HealthChecker | None = None
-    metrics: MetricsReader | None = None
+    use_cases: ApiUseCases
     close_callback: CloseCallback | None = None
 
     async def close(self) -> None:
@@ -100,9 +94,14 @@ def create_api_runtime(settings: Settings) -> ApiRuntime:
         verifier = DisabledAccessTokenVerifier()
 
     executor = create_search_run_executor(settings=settings, database=database)
+    identities = IdentityService(
+        unit_of_work_factory=unit_of_work_factory,
+        provider=settings.auth.provider,
+        auto_provision_users=settings.auth.auto_provision_users,
+    )
     schedules = ScheduleService(unit_of_work_factory=unit_of_work_factory)
-    manual_runs: ManualRunner = ManualRunService(executor=executor)
-    dispatcher: ScheduleDispatcher = DueScheduleDispatcher(
+    manual_runs = ManualRunService(executor=executor)
+    dispatcher = DueScheduleDispatcher(
         schedules=schedules,
         executor=executor,
         batch_size=settings.scheduling.batch_size,
@@ -121,29 +120,56 @@ def create_api_runtime(settings: Settings) -> ApiRuntime:
             finally:
                 await database.dispose()
 
+    def personalization_factory():
+        return create_personalization_service(settings=settings, database=database)
+
+    health = DatabaseHealthService(
+        database,
+        timeout_seconds=settings.server.healthcheck_timeout_seconds,
+    )
+    metrics = PrometheusMetricsService(
+        database,
+        lookback_days=settings.monitoring.lookback_days,
+    )
+    monitoring_api_key = (
+        settings.monitoring.api_key.get_secret_value()
+        if settings.monitoring.api_key is not None
+        else None
+    )
+
     return ApiRuntime(
-        settings=settings,
         verifier=verifier,
-        identities=IdentityService(
-            unit_of_work_factory=unit_of_work_factory,
-            provider=settings.auth.provider,
-            auto_provision_users=settings.auth.auto_provision_users,
-        ),
-        management=ManagementService(unit_of_work_factory=unit_of_work_factory),
-        schedules=schedules,
-        manual_runs=manual_runs,
-        dispatcher=dispatcher,
-        personalization_factory=lambda: create_personalization_service(
-            settings=settings,
-            database=database,
-        ),
-        health=DatabaseHealthService(
-            database,
-            timeout_seconds=settings.server.healthcheck_timeout_seconds,
-        ),
-        metrics=PrometheusMetricsService(
-            database,
-            lookback_days=settings.monitoring.lookback_days,
+        identities=identities,
+        use_cases=ApiUseCases(
+            create_user=CreateUser(identities, settings.auth.issuer),
+            get_me=GetMe(unit_of_work_factory),
+            update_user=UpdateUser(unit_of_work_factory),
+            get_profile=GetProfile(unit_of_work_factory),
+            upload_resume=UploadResume(
+                personalization_factory,
+                settings.personalization.max_resume_bytes,
+            ),
+            upload_websites=UploadWebsites(personalization_factory),
+            get_preferences=GetPreferences(unit_of_work_factory),
+            put_preferences=PutPreferences(unit_of_work_factory),
+            patch_preferences=PatchPreferences(unit_of_work_factory),
+            get_run=GetRun(unit_of_work_factory),
+            list_runs=ListRuns(unit_of_work_factory),
+            run_search=RunSearch(manual_runs),
+            dispatch_due=DispatchDue(dispatcher),
+            get_job=GetJob(unit_of_work_factory),
+            list_jobs=ListJobs(unit_of_work_factory),
+            create_schedule=CreateSchedule(schedules),
+            list_schedules=ListSchedules(schedules),
+            update_schedule=UpdateSchedule(schedules),
+            delete_schedule=DeleteSchedule(schedules),
+            liveness=Liveness(),
+            readiness=Readiness(health),
+            metrics=Metrics(
+                enabled=settings.monitoring.enabled,
+                api_key=monitoring_api_key,
+                reader=metrics,
+            ),
         ),
         close_callback=close,
     )
@@ -153,12 +179,3 @@ def _close_executor(executor: SearchRunExecutor) -> None:
     close = getattr(executor, "close", None)
     if callable(close):
         close()
-
-
-__all__ = [
-    "ApiRuntime",
-    "ManualRunner",
-    "PersonalizationFactory",
-    "ScheduleDispatcher",
-    "create_api_runtime",
-]

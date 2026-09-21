@@ -4,14 +4,15 @@ from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
-from job_notifier.domain.models import SearchPreferences
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.unit_of_work import ProfileLoaderUnitOfWork
 from job_notifier.exceptions import EntityNotFoundError
 from job_notifier.persistence.database import Database
-from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork, UnitOfWork
+from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 
 from .context import ProfileSnapshot
 
-UnitOfWorkFactory = Callable[[], UnitOfWork]
+UnitOfWorkFactory = Callable[[], ProfileLoaderUnitOfWork]
 
 
 def create_profile_loader(

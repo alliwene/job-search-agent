@@ -1,6 +1,6 @@
 """Structured professional-fact extraction behind a provider-neutral protocol."""
 
-from typing import Literal, Protocol
+from typing import Literal
 
 from openai import (
     APIConnectionError,
@@ -11,7 +11,10 @@ from openai import (
     RateLimitError,
 )
 
-from job_notifier.domain.models import ExtractedResumeProfile, ExtractedWebsiteProfile
+from job_notifier.domain.profiles import (
+    ExtractedResumeProfile,
+    ExtractedWebsiteProfile,
+)
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
     safe_profile_extraction_error,
@@ -22,35 +25,13 @@ from job_notifier.observability.usage import record_openai_response_usage
 from job_notifier.personalization.exceptions import ProfileExtractionError
 from job_notifier.personalization.prompts import (
     EXTRACT_RESUME_PROMPT,
-    EXTRACT_RESUME_PROMPT_VERSION,
     EXTRACT_WEBSITE_PROMPT,
-    EXTRACT_WEBSITE_PROMPT_VERSION,
 )
 
 OPENAI_PROFILE_EXTRACTOR_VERSION = "openai_responses_structured_v1"
+
+
 type _ProfileSourceKind = Literal["resume", "website"]
-
-
-class ProfileExtractor(Protocol):
-    """Extract validated facts without exposing an LLM provider to the service layer."""
-
-    @property
-    def extractor_version(self) -> str:
-        """Return a stable implementation/pipeline version."""
-        ...
-
-    @property
-    def model_name(self) -> str:
-        """Return the persisted provider model identifier."""
-        ...
-
-    async def extract_resume(self, text: str) -> ExtractedResumeProfile:
-        """Extract explicit professional facts from clean resume text."""
-        ...
-
-    async def extract_website(self, text: str) -> ExtractedWebsiteProfile:
-        """Extract explicit professional facts from clean website text."""
-        ...
 
 
 class OpenAIProfileExtractor:
@@ -258,12 +239,3 @@ def _provider_or_parse_error(
         cause_type=cause_type,
         http_status_code=502,
     )
-
-
-__all__ = [
-    "EXTRACT_RESUME_PROMPT_VERSION",
-    "EXTRACT_WEBSITE_PROMPT_VERSION",
-    "OPENAI_PROFILE_EXTRACTOR_VERSION",
-    "OpenAIProfileExtractor",
-    "ProfileExtractor",
-]

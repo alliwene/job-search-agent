@@ -12,8 +12,8 @@ from job_notifier.scoring.models import (
     StructuredJobScore,
 )
 from job_notifier.scoring.ranking import rank_scored_jobs, select_ranked_jobs
-from job_notifier.scoring.scorer import JobScorer, OpenAIJobScorer
-from job_notifier.scoring.service import JobScoringService
+from job_notifier.scoring.scorer import OpenAIJobScorer
+from job_notifier.scoring.service import JobScorer, JobScoringService
 
 __all__ = [
     "FilterDecision",

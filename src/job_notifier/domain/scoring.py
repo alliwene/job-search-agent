@@ -2,8 +2,8 @@
 
 from pydantic import Field, model_validator
 
+from job_notifier.domain.base import DomainModel
 from job_notifier.domain.enums import JobRecommendation
-from job_notifier.domain.models import DomainModel
 
 
 class FilterResult(DomainModel):

@@ -1,64 +1,17 @@
 """Ownership-scoped idempotent notification persistence."""
 
 from collections.abc import Sequence
-from typing import Protocol
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from job_notifier.domain.enums import NotificationStatus
-from job_notifier.domain.models import Notification, NotificationResult
+from job_notifier.domain.notifications import (
+    Notification,
+    NotificationResult,
+)
 from job_notifier.persistence.orm import NotificationRow
-
-
-class NotificationRepository(Protocol):
-    """Notification intent/history used to enforce idempotency."""
-
-    async def add(self, notification: Notification) -> None:
-        """Persist intent before any provider call."""
-        ...
-
-    async def get(self, *, user_id: UUID, notification_id: UUID) -> Notification | None:
-        """Return a notification only when it belongs to the supplied user."""
-        ...
-
-    async def get_by_idempotency_key(
-        self,
-        *,
-        user_id: UUID,
-        idempotency_key: str,
-    ) -> Notification | None:
-        """Return an existing intent for a stable user-scoped key."""
-        ...
-
-    async def update_delivery(
-        self,
-        *,
-        user_id: UUID,
-        notification_id: UUID,
-        result: NotificationResult,
-    ) -> Notification | None:
-        """Advance delivery state without creating another intent."""
-        ...
-
-    async def claim_for_delivery(
-        self,
-        *,
-        user_id: UUID,
-        notification_id: UUID,
-    ) -> Notification | None:
-        """Atomically move one pending or failed intent to sending."""
-        ...
-
-    async def list_for_run(
-        self,
-        *,
-        user_id: UUID,
-        run_id: UUID,
-    ) -> Sequence[Notification]:
-        """Return notification intents for one user-owned run."""
-        ...
 
 
 class SqlAlchemyNotificationRepository:

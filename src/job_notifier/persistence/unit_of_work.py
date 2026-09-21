@@ -1,95 +1,54 @@
 """Explicit transaction boundary for repository operations."""
 
 from types import TracebackType
-from typing import Protocol, Self
+from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from job_notifier.persistence.repositories.identities import (
-    SqlAlchemyUserIdentityRepository,
-    UserIdentityRepository,
-)
-from job_notifier.persistence.repositories.jobs import (
+from job_notifier.domain.history_repositories import (
     JobEvaluationRepository,
     JobFilterResultRepository,
     JobObservationRepository,
-    JobRepository,
+    SearchProviderRunRepository,
+    SearchQueryRepository,
+    SearchRunRepository,
+)
+from job_notifier.domain.jobs import JobRepository
+from job_notifier.domain.notifications import NotificationRepository
+from job_notifier.domain.profiles import (
+    CandidateProfileRepository,
+    ProfileSourceRepository,
+    SearchPreferencesRepository,
+)
+from job_notifier.domain.schedules import ScheduleRepository
+from job_notifier.domain.users import (
+    UserIdentityRepository,
+    UserRepository,
+)
+from job_notifier.persistence.repositories.identities import SqlAlchemyUserIdentityRepository
+from job_notifier.persistence.repositories.jobs import (
     SqlAlchemyJobEvaluationRepository,
     SqlAlchemyJobFilterResultRepository,
     SqlAlchemyJobObservationRepository,
     SqlAlchemyJobRepository,
 )
 from job_notifier.persistence.repositories.notifications import (
-    NotificationRepository,
     SqlAlchemyNotificationRepository,
 )
 from job_notifier.persistence.repositories.profile_sources import (
-    ProfileSourceRepository,
     SqlAlchemyProfileSourceRepository,
 )
 from job_notifier.persistence.repositories.profiles import (
-    CandidateProfileRepository,
-    SearchPreferencesRepository,
     SqlAlchemyCandidateProfileRepository,
     SqlAlchemySearchPreferencesRepository,
 )
 from job_notifier.persistence.repositories.runs import (
-    SearchProviderRunRepository,
-    SearchQueryRepository,
-    SearchRunRepository,
     SqlAlchemySearchProviderRunRepository,
     SqlAlchemySearchQueryRepository,
     SqlAlchemySearchRunRepository,
 )
-from job_notifier.persistence.repositories.schedules import (
-    ScheduleRepository,
-    SqlAlchemyScheduleRepository,
-)
-from job_notifier.persistence.repositories.users import SqlAlchemyUserRepository, UserRepository
-
-
-class UnitOfWork(Protocol):
-    """Transaction contract consumed by application services."""
-
-    users: UserRepository
-    user_identities: UserIdentityRepository
-    profile_sources: ProfileSourceRepository
-    profiles: CandidateProfileRepository
-    search_preferences: SearchPreferencesRepository
-    search_runs: SearchRunRepository
-    search_queries: SearchQueryRepository
-    provider_runs: SearchProviderRunRepository
-    jobs: JobRepository
-    job_observations: JobObservationRepository
-    filter_results: JobFilterResultRepository
-    evaluations: JobEvaluationRepository
-    notifications: NotificationRepository
-    schedules: ScheduleRepository
-
-    async def __aenter__(self) -> Self:
-        """Start an isolated transaction scope."""
-        ...
-
-    async def __aexit__(
-        self,
-        exception_type: type[BaseException] | None,
-        exception: BaseException | None,
-        traceback: TracebackType | None,
-    ) -> None:
-        """Close the scope, rolling back unless explicitly committed."""
-        ...
-
-    async def commit(self) -> None:
-        """Commit all staged repository work."""
-        ...
-
-    async def flush(self) -> None:
-        """Synchronize staged work while retaining the current transaction."""
-        ...
-
-    async def rollback(self) -> None:
-        """Rollback all staged repository work."""
-        ...
+from job_notifier.persistence.repositories.schedules import SqlAlchemyScheduleRepository
+from job_notifier.persistence.repositories.users import SqlAlchemyUserRepository
 
 
 class SqlAlchemyUnitOfWork:

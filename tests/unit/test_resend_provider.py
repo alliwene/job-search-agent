@@ -7,7 +7,7 @@ import httpx
 import pytest
 
 from job_notifier.domain.enums import NotificationStatus
-from job_notifier.domain.models import Notification
+from job_notifier.domain.notifications import Notification
 from job_notifier.notifications.resend import ResendEmailProvider
 
 

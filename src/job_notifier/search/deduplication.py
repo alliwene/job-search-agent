@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 
-from job_notifier.domain.models import JobPosting
+from job_notifier.domain.jobs import JobPosting
 from job_notifier.search.fingerprinting import duplicate_evidence
 from job_notifier.search.models import DeduplicationResult, DuplicateMatch, DuplicateReason
 

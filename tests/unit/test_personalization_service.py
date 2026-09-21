@@ -10,21 +10,20 @@ from uuid import UUID
 import pytest
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import (
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import (
     CandidateProfile,
     ExtractedResumeProfile,
     ExtractedWebsiteProfile,
     ProfileFacts,
     ProfileSource,
-    SearchPreferences,
-    User,
 )
+from job_notifier.domain.users import User
 from job_notifier.personalization.exceptions import WebsiteFetchError
 from job_notifier.personalization.hashing import hash_bytes
-from job_notifier.personalization.models import PersonalizationRequest, ResumeUpload
+from job_notifier.personalization.models import ParsedWebsite, PersonalizationRequest, ResumeUpload
 from job_notifier.personalization.resume_parser import ResumeParser
 from job_notifier.personalization.service import PersonalizationService, UnitOfWorkFactory
-from job_notifier.personalization.website_parser import ParsedWebsite
 
 _NOW = datetime(2026, 8, 28, 8, 0, tzinfo=UTC)
 _USER_ID = UUID("00000000-0000-0000-0000-000000000001")

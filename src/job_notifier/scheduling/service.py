@@ -4,15 +4,15 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from job_notifier.domain.models import JobSearchSchedule
+from job_notifier.domain.schedules import JobSearchSchedule, ScheduleClaim
 from job_notifier.domain.scheduling import next_utc_occurrence
+from job_notifier.domain.unit_of_work import ScheduleUnitOfWork
 from job_notifier.exceptions import EntityNotFoundError, ScheduleClaimLostError
 from job_notifier.persistence.database import Database
-from job_notifier.persistence.repositories.schedules import ScheduleClaim
-from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork, UnitOfWork
+from job_notifier.persistence.unit_of_work import SqlAlchemyUnitOfWork
 from job_notifier.scheduling.models import ScheduleCreate, ScheduleUpdate
 
-UnitOfWorkFactory = Callable[[], UnitOfWork]
+UnitOfWorkFactory = Callable[[], ScheduleUnitOfWork]
 Clock = Callable[[], datetime]
 UuidFactory = Callable[[], UUID]
 
@@ -229,6 +229,3 @@ class ScheduleService:
 def _require_aware(value: datetime, label: str) -> None:
     if value.tzinfo is None or value.utcoffset() is None:
         raise ValueError(f"{label} must be timezone-aware")
-
-
-__all__ = ["ScheduleService", "create_schedule_service"]

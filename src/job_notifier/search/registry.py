@@ -1,9 +1,23 @@
-"""Deterministic registry for configured job-search providers."""
+"""Deterministic registry and contract for configured job-search providers."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Protocol
 
-from job_notifier.domain.protocols import JobSearchProvider
+from job_notifier.domain.jobs import (
+    JobSearchRequest,
+    RawJob,
+)
 from job_notifier.search.exceptions import ProviderRegistryError
+
+
+class JobSearchProvider(Protocol):
+    """Provider-neutral asynchronous job-search boundary."""
+
+    @property
+    def name(self) -> str: ...
+
+    async def search(self, request: JobSearchRequest) -> Sequence[RawJob]: ...
 
 
 @dataclass(frozen=True, slots=True)

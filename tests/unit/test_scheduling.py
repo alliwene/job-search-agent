@@ -9,10 +9,9 @@ import pytest
 from pydantic import ValidationError
 
 from job_notifier.domain.enums import TriggerType
-from job_notifier.domain.models import JobSearchSchedule
+from job_notifier.domain.schedules import JobSearchSchedule, ScheduleClaim
 from job_notifier.domain.scheduling import next_utc_occurrence
 from job_notifier.graph.state import JobSearchState
-from job_notifier.persistence.repositories.schedules import ScheduleClaim
 from job_notifier.scheduling.dispatcher import DueScheduleDispatcher, scheduled_search_run_id
 from job_notifier.scheduling.manual import ManualRunService
 from job_notifier.scheduling.models import DispatchOutcomeStatus

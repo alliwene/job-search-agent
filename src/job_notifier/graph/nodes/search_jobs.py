@@ -3,7 +3,7 @@
 from langgraph.runtime import Runtime
 
 from job_notifier.domain.enums import ProviderSearchStatus
-from job_notifier.domain.models import JobSearchRequest
+from job_notifier.domain.jobs import JobSearchRequest
 from job_notifier.graph.artifacts import QuerySearchArtifacts
 from job_notifier.graph.context import RunContext
 from job_notifier.graph.state import JobSearchState, fatal_update, with_warnings

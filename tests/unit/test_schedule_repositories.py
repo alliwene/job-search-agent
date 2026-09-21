@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from job_notifier.domain.models import CandidateProfile
+from job_notifier.domain.profiles import CandidateProfile
 from job_notifier.exceptions import EntityNotFoundError, ScheduleClaimLostError
 from job_notifier.persistence.orm import (
     Base,

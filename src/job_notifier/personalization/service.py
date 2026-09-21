@@ -3,14 +3,18 @@
 import asyncio
 from collections.abc import Callable
 from datetime import UTC, datetime
+from typing import Protocol
 from uuid import UUID, uuid4
 
 from job_notifier.domain.enums import ProfileSourceType
-from job_notifier.domain.models import (
+from job_notifier.domain.jobs import SearchPreferences
+from job_notifier.domain.profiles import (
+    ExtractedResumeProfile,
+    ExtractedWebsiteProfile,
     ProfileFacts,
     ProfileSource,
-    SearchPreferences,
 )
+from job_notifier.domain.unit_of_work import ProfileUnitOfWork
 from job_notifier.exceptions import EntityNotFoundError
 from job_notifier.observability.decorators import trace_boundary
 from job_notifier.observability.privacy import (
@@ -18,33 +22,48 @@ from job_notifier.observability.privacy import (
     safe_website_ingestion_inputs,
     safe_website_ingestion_output,
 )
-from job_notifier.persistence.unit_of_work import UnitOfWork
 from job_notifier.personalization.exceptions import PersonalizationError, ProfileMergeError
 from job_notifier.personalization.hashing import (
     candidate_profile_hash,
     facts_content_hash,
     source_processing_key,
 )
-from job_notifier.personalization.models import PersonalizationRequest, PersonalizationResult
-from job_notifier.personalization.profile_extractor import (
-    EXTRACT_RESUME_PROMPT_VERSION,
-    EXTRACT_WEBSITE_PROMPT_VERSION,
-    ProfileExtractor,
+from job_notifier.personalization.models import (
+    ParsedWebsite,
+    PersonalizationRequest,
+    PersonalizationResult,
 )
 from job_notifier.personalization.profile_merger import ProfileMerger
-from job_notifier.personalization.resume_parser import ResumeParser
-from job_notifier.personalization.website_parser import (
-    WebsiteProfileParser,
-    canonicalize_profile_url,
+from job_notifier.personalization.prompts import (
+    EXTRACT_RESUME_PROMPT_VERSION,
+    EXTRACT_WEBSITE_PROMPT_VERSION,
 )
+from job_notifier.personalization.resume_parser import ResumeParser
+from job_notifier.personalization.website_parser import canonicalize_profile_url
 
-UnitOfWorkFactory = Callable[[], UnitOfWork]
+UnitOfWorkFactory = Callable[[], ProfileUnitOfWork]
 Clock = Callable[[], datetime]
 UuidFactory = Callable[[], UUID]
 
 _RESUME_SOURCE_KEY = "resume"
 _MANUAL_SOURCE_KEY = "manual"
 _MANUAL_PARSER_VERSION = "manual_facts_v1"
+
+
+class ProfileExtractor(Protocol):
+    @property
+    def extractor_version(self) -> str: ...
+
+    @property
+    def model_name(self) -> str: ...
+
+    async def extract_resume(self, text: str) -> ExtractedResumeProfile: ...
+
+    async def extract_website(self, text: str) -> ExtractedWebsiteProfile: ...
+
+
+class WebsiteProfileParser(Protocol):
+    async def parse(self, url: str) -> ParsedWebsite: ...
 
 
 class PersonalizationService:
@@ -190,7 +209,7 @@ class PersonalizationService:
     async def _ingest_resume(
         self,
         *,
-        unit_of_work: UnitOfWork,
+        unit_of_work: ProfileUnitOfWork,
         user_id: UUID,
         filename: str,
         content: bytes,
@@ -255,7 +274,7 @@ class PersonalizationService:
     async def _ingest_website(
         self,
         *,
-        unit_of_work: UnitOfWork,
+        unit_of_work: ProfileUnitOfWork,
         user_id: UUID,
         website_url: str,
         now: datetime,
@@ -308,7 +327,7 @@ class PersonalizationService:
     async def _ingest_manual_facts(
         self,
         *,
-        unit_of_work: UnitOfWork,
+        unit_of_work: ProfileUnitOfWork,
         user_id: UUID,
         facts: ProfileFacts,
         now: datetime,
